@@ -14,6 +14,7 @@ import com.navix.collections.dto.CollectionsDtos.RaiseCollectionPaymentRequest;
 import com.navix.collections.dto.CollectionsDtos.SettlementView;
 import com.navix.collections.dto.CollectionsDtos.UpcomingLoanView;
 import com.navix.collections.dto.CollectionsDtos.ValidateCollectionPaymentRequest;
+import com.navix.collections.dto.CollectionsDtos.HeadRejectCollectionPaymentRequest;
 import com.navix.collections.entity.CollectionPaymentKind;
 import com.navix.collections.entity.CollectionPaymentStatus;
 import com.navix.collections.service.CollectionPaymentService;
@@ -303,6 +304,13 @@ public class CollectionsController {
     @PostMapping("/payments/{paymentId}/head-approve")
     public ApiResponse<CollectionPaymentView> headApprovePayment(@PathVariable UUID paymentId) {
         return ApiResponse.ok(collectionPaymentService.headApprove(paymentId));
+    }
+
+    /** Collection Head rejects a settlement payment instead of releasing it (remarks required, SoD enforced). */
+    @PostMapping("/payments/{paymentId}/head-reject")
+    public ApiResponse<CollectionPaymentView> headRejectPayment(
+            @PathVariable UUID paymentId, @Valid @RequestBody HeadRejectCollectionPaymentRequest request) {
+        return ApiResponse.ok(collectionPaymentService.headReject(paymentId, request.remarks()));
     }
 
     /** The Accountant validates the payment (crediting the loan) or rejects it with remarks. */

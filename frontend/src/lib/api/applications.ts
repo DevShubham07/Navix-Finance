@@ -4862,6 +4862,10 @@ export const collectionsApi = {
   headApprovePayment: (paymentId: string) =>
     bff<CollectionPaymentView>(`${COLLECTIONS_BASE}/payments/${paymentId}/head-approve`, "POST"),
 
+  /** Collection Head turns a PENDING_HEAD (settlement) payment down; remarks are required. */
+  headRejectPayment: (paymentId: string, remarks: string) =>
+    bff<CollectionPaymentView>(`${COLLECTIONS_BASE}/payments/${paymentId}/head-reject`, "POST", { remarks }),
+
   validatePayment: (paymentId: string, accept: boolean, remarks?: string) =>
     bff<CollectionPaymentView>(`${COLLECTIONS_BASE}/payments/${paymentId}/validate`, "POST", {
       accept,

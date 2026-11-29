@@ -168,6 +168,42 @@ public class CollectionPaymentService {
     }
 
     /**
+     * The Collection Head turns a settlement payment down instead of releasing it — the "reject" to
+     * {@link #headApprove}'s "approve". Terminal ({@code REJECTED}), never touches the ledger, and
+     * leaves the settlement itself alone (the Head decides that on the settlements page). Remarks are
+     * mandatory so the officer can act on it, and the Head who recorded the payment cannot reject it
+     * either (maker ≠ checker, same as approve). The officer is notified with the remarks.
+     */
+    @Transactional
+    public CollectionPaymentView headReject(UUID paymentId, String remarks) {
+        requireOneOf(HEAD_ROLE);
+        CollectionPayment p = require(paymentId);
+        if (p.getStatus() != CollectionPaymentStatus.PENDING_HEAD) {
+            throw new BusinessException("PAYMENT_NOT_PENDING_HEAD",
+                    "This payment is not waiting for a Collection Head");
+        }
+        if (remarks == null || remarks.isBlank()) {
+            throw new BusinessException("REMARKS_REQUIRED",
+                    "Say why you are rejecting this payment — the collections officer needs to act on it");
+        }
+        long checker = actorStaffId();
+        if (p.getRaisedBy() != null && p.getRaisedBy() == checker) {
+            throw new BusinessException("SOD_VIOLATION",
+                    "The reviewer must differ from the officer who recorded the payment");
+        }
+        p.setValidatedBy(checker);
+        p.setValidatedAt(Instant.now());
+        p.setRemarks(remarks.trim());
+        p.setStatus(CollectionPaymentStatus.REJECTED);
+        CollectionPayment saved = paymentRepository.save(p);
+        eventPublisher.publishEvent(new CollectionPaymentDecidedEvent(
+                saved.getId(), saved.getCollectionCaseId(), saved.getLoanId(),
+                customerIdOf(saved.getLoanId()), saved.getAmountPaise(), false,
+                saved.getRemarks(), saved.getRaisedBy(), Instant.now()));
+        return toView(saved);
+    }
+
+    /**
      * The Accountant validates the payment against the bank and credits the loan, or rejects it with
      * remarks. Validation is the <b>only</b> path by which a collections payment reaches the ledger.
      *

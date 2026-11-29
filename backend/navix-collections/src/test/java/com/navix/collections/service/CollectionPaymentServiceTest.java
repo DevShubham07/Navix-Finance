@@ -247,6 +247,65 @@ class CollectionPaymentServiceTest {
                 .hasMessageContaining("must differ");
     }
 
+    /** The Head can turn a settlement payment down — terminal, with remarks, ledger untouched. */
+    @Test
+    void theHeadCanRejectASettlementPaymentWithRemarks() {
+        ActorContext.set(HEAD);
+        CollectionPayment p = pending(CollectionPaymentStatus.PENDING_HEAD);
+        p.setSettlementId(settlementId);
+        when(paymentRepository.findById(paymentId)).thenReturn(Optional.of(p));
+        when(paymentRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+
+        service.headReject(paymentId, " amount does not match ");
+
+        assertThat(p.getStatus()).isEqualTo(CollectionPaymentStatus.REJECTED);
+        assertThat(p.getRemarks()).isEqualTo("amount does not match");
+        assertThat(p.getValidatedBy()).isEqualTo(8L);
+        verify(settlementService, never()).approve(any());
+        verify(loanDirectory, never()).creditCollectionPayment(any(), anyLong(), any(), any(), any());
+    }
+
+    @Test
+    void aHeadRejectNeedsRemarks() {
+        ActorContext.set(HEAD);
+        when(paymentRepository.findById(paymentId)).thenReturn(Optional.of(pending(CollectionPaymentStatus.PENDING_HEAD)));
+
+        assertThatThrownBy(() -> service.headReject(paymentId, "  "))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("Say why");
+    }
+
+    @Test
+    void theHeadWhoRecordedThePaymentCannotRejectIt() {
+        ActorContext.set(HEAD);
+        CollectionPayment p = pending(CollectionPaymentStatus.PENDING_HEAD);
+        p.setRaisedBy(8L);
+        when(paymentRepository.findById(paymentId)).thenReturn(Optional.of(p));
+
+        assertThatThrownBy(() -> service.headReject(paymentId, "wrong"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("must differ");
+    }
+
+    @Test
+    void aHeadCannotRejectAPaymentAlreadyWithTheAccountant() {
+        ActorContext.set(HEAD);
+        when(paymentRepository.findById(paymentId)).thenReturn(Optional.of(pending(CollectionPaymentStatus.PENDING_ACCOUNTANT)));
+
+        assertThatThrownBy(() -> service.headReject(paymentId, "wrong"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("not waiting");
+    }
+
+    @Test
+    void anOfficerCannotHeadReject() {
+        ActorContext.set(OFFICER);
+
+        assertThatThrownBy(() -> service.headReject(paymentId, "wrong"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("COLLECTION_HEAD");
+    }
+
     @Test
     void collectionsStaffCannotValidateTheirOwnCollections() {
         ActorContext.set(OFFICER);

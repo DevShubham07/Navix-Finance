@@ -204,7 +204,7 @@ export function CasePaymentsCard({ caseId }: { caseId: string }) {
               </div>
               {p.remarks && (
                 <div className="mt-1 text-xs text-ink">
-                  <span className="text-muted">Accountant:</span> {p.remarks}
+                  <span className="text-muted">{p.validatedByName ?? "Reviewer"}:</span> {p.remarks}
                 </div>
               )}
             </li>
@@ -226,41 +226,83 @@ export function CollectionPaymentApprovalQueue() {
     queryFn: () => collectionsApi.listPayments("PENDING_HEAD"),
     refetchInterval: 10000,
   });
-  const approve = useMutation({
-    mutationFn: (id: string) => collectionsApi.headApprovePayment(id),
-    onSuccess: () => {
-      toast.success("Settlement payment approved");
-      return qc.invalidateQueries({ queryKey: ["collection-payments"] });
-    },
-  });
+  const onDone = () => qc.invalidateQueries({ queryKey: ["collection-payments"] });
 
   return (
     <QueueShell
       title="Settlement payments to approve"
-      info="Payments recorded against a settlement. Approving does both halves of your decision — it approves the settlement itself and releases the payment to the accountant to validate. You cannot approve one you recorded yourself."
+      info="Payments recorded against a settlement. Approving does both halves of your decision — it approves the settlement itself and releases the payment to the accountant to validate. Rejecting (with remarks) sends it back to the officer; the settlement itself is left as it is. You cannot decide one you recorded yourself."
       rows={q.data ?? []}
       loading={q.isLoading}
       empty="No settlement payments waiting on you."
-      error={q.error ?? approve.error}
-      actions={(p) => (
-        <button
-          onClick={() => approve.mutate(p.id)}
-          disabled={approve.isPending}
-          className="btn btn-sm btn-navy disabled:opacity-50"
-        >
-          {approve.isPending ? <Loader2 size={13} className="animate-spin" /> : null} Approve
-        </button>
-      )}
+      error={q.error}
+      actions={(p) => <HeadActions payment={p} onDone={onDone} />}
       proofActions={(p, close) => (
-        <button
-          onClick={() => approve.mutate(p.id, { onSuccess: close })}
-          disabled={approve.isPending}
-          className="btn btn-sm btn-navy disabled:opacity-50"
-        >
-          {approve.isPending ? <Loader2 size={13} className="animate-spin" /> : null} Approve
-        </button>
+        <HeadActions
+          payment={p}
+          onDone={() => {
+            close();
+            return onDone();
+          }}
+        />
       )}
     />
+  );
+}
+
+/** The Collection Head's approve / reject on a settlement payment (remarks mandatory on reject). */
+function HeadActions({ payment, onDone }: { payment: CollectionPaymentView; onDone: () => unknown }) {
+  const [remarks, setRemarks] = React.useState("");
+  const m = useMutation({
+    mutationFn: (approve: boolean) =>
+      approve
+        ? collectionsApi.headApprovePayment(payment.id)
+        : collectionsApi.headRejectPayment(payment.id, remarks.trim()),
+    onSuccess: (_data, approve) => {
+      toast.success(approve ? "Settlement payment approved" : "Settlement payment rejected");
+      return onDone();
+    },
+  });
+
+  return (
+    <div className="w-full max-w-sm">
+      <label className="mb-1 block text-xs font-medium text-muted">Remarks (required to reject)</label>
+      <textarea
+        rows={2}
+        value={remarks}
+        onChange={(e) => setRemarks(e.target.value)}
+        placeholder="Screenshot doesn't match / wrong amount…"
+        className="mb-2 w-full rounded border border-line px-3 py-2 text-sm"
+      />
+      {m.error && <p className="mb-2 text-xs text-error-700">{errMessage(m.error)}</p>}
+      <div className="flex gap-2">
+        <button
+          onClick={() => m.mutate(true)}
+          disabled={m.isPending}
+          className="btn btn-sm btn-navy disabled:opacity-50"
+        >
+          {m.isPending && m.variables === true ? (
+            <Loader2 size={13} className="animate-spin" />
+          ) : (
+            <CheckCircle2 size={13} />
+          )}{" "}
+          Approve
+        </button>
+        <button
+          onClick={() => m.mutate(false)}
+          disabled={m.isPending || !remarks.trim()}
+          className="btn btn-sm btn-outline disabled:opacity-50"
+          title={remarks.trim() ? undefined : "Say why before rejecting"}
+        >
+          {m.isPending && m.variables === false ? (
+            <Loader2 size={13} className="animate-spin" />
+          ) : (
+            <XCircle size={13} />
+          )}{" "}
+          Reject
+        </button>
+      </div>
+    </div>
   );
 }
 

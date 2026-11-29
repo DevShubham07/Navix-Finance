@@ -239,6 +239,10 @@ public final class CollectionsDtos {
     public record ValidateCollectionPaymentRequest(@NotNull Boolean accept, String remarks) {
     }
 
+    /** The Collection Head's reject of a PENDING_HEAD payment; remarks are checked in the service. */
+    public record HeadRejectCollectionPaymentRequest(String remarks) {
+    }
+
     /**
      * A collections payment with its approval chain resolved to real staff names. {@code status} is
      * the source of truth ({@code PENDING_HEAD} → {@code PENDING_ACCOUNTANT} → {@code VALIDATED} /
