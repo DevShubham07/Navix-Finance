@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { Loader2, RefreshCw, Check, X, Search } from "lucide-react";
+import { Loader2, RefreshCw, Check, X, Search, Download } from "lucide-react";
 import { PageHeader } from "@/components/staff/staff-ui";
 import { PeriodPicker } from "@/components/staff/period-picker";
 import { rangeFor, type Range } from "@/lib/period";
@@ -11,7 +11,7 @@ import { errMessage, PermissionGate } from "@/components/staff/live-pipeline";
 import { useStaffMe } from "@/components/staff/pipeline/hooks";
 import { pageTitleFor } from "@/components/staff/staff-nav";
 import { ExportMenu } from "@/components/staff/export-menu";
-import { collectionsApi, paiseToINR, type SettlementView, type SettlementStatusName } from "@/lib/api/applications";
+import { collectionsApi, openDocument, paiseToINR, staffApi, type SettlementView, type SettlementStatusName } from "@/lib/api/applications";
 import { formatDate, formatDateTime } from "@/lib/utils";
 import { PaginationBar } from "@/components/staff/pipeline/pagination";
 import { type FilterColumn } from "@/components/staff/column-filter";
@@ -508,7 +508,10 @@ export default function CollectionsSettlementsPage() {
                       </td>
                       <td className="staff-sticky-actions text-right">
                         {s.status === "APPROVED" ? (
-                          <span className="text-xs text-muted">{by(s.approvedByName, s.approvedBy)} · {s.approvedAt ? formatDateTime(s.approvedAt) : "—"}</span>
+                          <div className="flex items-center justify-end gap-2">
+                            <span className="text-xs text-muted">{by(s.approvedByName, s.approvedBy)} · {s.approvedAt ? formatDateTime(s.approvedAt) : "—"}</span>
+                            {s.loanId != null && <SettlementLetterButton loanId={s.loanId} />}
+                          </div>
                         ) : s.status === "REJECTED" ? (
                           <span className="text-xs text-muted">{by(s.rejectedByName, s.rejectedBy)} · {s.rejectedAt ? formatDateTime(s.rejectedAt) : "—"}</span>
                         ) : (
@@ -629,5 +632,35 @@ export default function CollectionsSettlementsPage() {
         }
       />
     </div>
+  );
+}
+
+/**
+ * Generates and downloads the settlement letter of an approved settlement's loan (the loan's
+ * operative — most recently approved — settlement). The backend also files it in the customer's
+ * Documents.
+ */
+function SettlementLetterButton({ loanId }: { loanId: number }) {
+  const [busy, setBusy] = React.useState(false);
+  const download = async () => {
+    setBusy(true);
+    try {
+      openDocument(await staffApi.loanSettlementLetter(loanId), true);
+    } catch (e) {
+      toast.error(errMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <button
+      type="button"
+      className="btn btn-sm btn-outline disabled:opacity-50"
+      onClick={download}
+      disabled={busy}
+      title="Generate and download the settlement letter (also saved to the customer's Documents)"
+    >
+      {busy ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />} Letter
+    </button>
   );
 }

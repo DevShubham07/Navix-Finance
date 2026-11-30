@@ -299,9 +299,19 @@ public class NotificationTemplates {
                 "Your loan with DhanBoost is fully repaid and closed. Thank you. Visit "
                         + "https://dhanboost.com/login to borrow again. - DhanBoost");
         email(NotificationType.LOAN_CLOSED, "Your DhanBoost loan is closed",
-                "Hi {name},\n\nYour loan on application #{applicationId} is fully repaid and now closed. "
-                        + "You can download your No Dues certificate any time from Past loans in your "
-                        + "DhanBoost account.\n\nThank you for choosing DhanBoost.\n\n— DhanBoost");
+                "Hi {name},\n\nYour loan on application #{applicationId} is now closed. Once every payment "
+                        + "on it has been reconciled, we will e-mail your No Objection Certificate (NOC) — "
+                        + "usually two days after closure. You can also download it from Past loans in "
+                        + "your DhanBoost account.\n\nThank you for choosing DhanBoost.\n\n— DhanBoost");
+
+        inApp(NotificationType.LOAN_NOC_ISSUED, "{documentName} issued",
+                "Your {documentName} for loan {loanId} has been e-mailed to you. You can also download it "
+                        + "from Past loans.");
+        email(NotificationType.LOAN_NOC_ISSUED, "Your DhanBoost {documentName}",
+                "Hi {name},\n\nAll payments on your DhanBoost loan account {loanId} have been reconciled and "
+                        + "no dues remain. Your {documentName} is attached to this e-mail. You can also "
+                        + "download it any time from Past loans in your DhanBoost account.\n\nThank you "
+                        + "for choosing DhanBoost.\n\n— DhanBoost");
 
         // ---------------- COLLECTIONS ----------------
         inApp(NotificationType.COLLECTION_CASE_OPENED, "New collections case",

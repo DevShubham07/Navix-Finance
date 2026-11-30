@@ -34,6 +34,13 @@ public interface PayuOrderRepository extends JpaRepository<PayuOrder, Long> {
             + " order by o.createdAt desc, o.id desc")
     List<PayuOrder> findUnresolvedReview(Pageable page);
 
+    /** Whether this loan has a PayU review row nobody has resolved yet (blocks its NOC). */
+    @Query("select count(o) > 0 from PayuOrder o where o.loanId = ?1 and o.reviewReason is not null"
+            + " and o.reviewResolvedAt is null")
+    boolean existsUnresolvedReviewForLoan(Long loanId);
+
+    boolean existsByLoanIdAndStatusIn(Long loanId, Collection<PayuOrder.Status> statuses);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select o from PayuOrder o where o.id = ?1")
     Optional<PayuOrder> lockById(Long id);

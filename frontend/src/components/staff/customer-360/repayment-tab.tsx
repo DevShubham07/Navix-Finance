@@ -56,7 +56,7 @@ export function RepaymentTab(ctx: TabCtx) {
         <div className="space-y-3">
           <RepaymentDate loan={loan} />
           <LoanSelector loans={ctx.detail.loans} value={loan.id} onChange={setLoanId} />
-          <LoanCardHeader ctx={ctx} loan={loan} collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} />
+          <LoanCardHeader ctx={ctx} loan={loan} outstanding={outstanding} collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} />
           {!collapsed && <FinancialSummaryStrip loan={loan} outstanding={outstanding} />}
         </div>
       </Section>

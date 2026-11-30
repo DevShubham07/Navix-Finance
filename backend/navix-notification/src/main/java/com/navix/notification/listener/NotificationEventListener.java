@@ -3,6 +3,7 @@ package com.navix.notification.listener;
 import com.navix.common.loan.LoanDirectory;
 import com.navix.common.notification.ContactInfo;
 import com.navix.common.notification.RecipientType;
+import com.navix.common.notification.event.LoanNocIssuedEvent;
 import com.navix.common.notification.event.ApplicationTransitionedEvent;
 import com.navix.common.notification.event.CollectionCaseOpenedEvent;
 import com.navix.common.notification.event.CollectionPaymentDecidedEvent;
@@ -65,7 +66,7 @@ public class NotificationEventListener {
     private final String frontendBaseUrl;
     /** Fetches the signed sanction-letter PDF bytes for the SANCTION_LETTER_SIGNED email attachment. */
     private final DocumentStoragePort storage;
-    /** Renders the No Dues certificate attached to the LOAN_CLOSED email. */
+    /** Renders the NOC / settlement closure letter attached to the LOAN_NOC_ISSUED email. */
     private final LoanDirectory loanDirectory;
 
     public NotificationEventListener(NotificationDispatcher dispatcher,
@@ -94,26 +95,39 @@ public class NotificationEventListener {
                 .actorId(e.actorId())
                 .actorRole(e.actorRole())
                 .put("retryLine", retryLine(e))
-                .attachments(type == NotificationType.LOAN_CLOSED ? closureCertificate(e) : List.of())
                 .build());
     }
 
     /**
-     * The No Dues certificate for the LOAN_CLOSED email. Fail-open like the signed sanction letter:
-     * if it can't be rendered the email still goes out without it (§12 — never block on delivery).
+     * The NOC sweep cleared a closed loan (every payment reconciled, at least two days after closure):
+     * e-mail the NOC — or the Settlement Closure Letter for a settled loan — as an attachment. It no
+     * longer rides on LOAN_CLOSED, which goes out the moment the loan closes, before reconciliation.
+     * Fail-open like the signed sanction letter: if the PDF can't be rendered the e-mail still goes,
+     * pointing the borrower at Past loans (§12 — never block on delivery).
      */
-    private List<EmailAttachment> closureCertificate(ApplicationTransitionedEvent e) {
-        if (e.loanId() == null) {
-            return List.of();
-        }
+    @Async("notificationExecutor")
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onLoanNocIssued(LoanNocIssuedEvent e) {
+        String documentName = e.settled() ? "Settlement Closure Letter" : "No Objection Certificate (NOC)";
+        dispatcher.dispatch(NotificationType.LOAN_NOC_ISSUED, NotificationContext.builder()
+                .customerId(e.customerId())
+                .applicationId(e.applicationId())
+                .loanId(e.loanId())
+                .put("documentName", documentName)
+                .attachments(closureDocument(e))
+                .build());
+    }
+
+    private List<EmailAttachment> closureDocument(LoanNocIssuedEvent e) {
         try {
+            String fileName = e.settled() ? "DhanBoost-Settlement-Closure-Letter-" + e.loanId() + ".pdf"
+                    : "DhanBoost-NOC-" + e.loanId() + ".pdf";
             return loanDirectory.closureCertificate(e.loanId())
-                    .map(pdf -> List.of(new EmailAttachment(
-                            "DhanBoost-No-Dues-Certificate-" + e.loanId() + ".pdf", "application/pdf", pdf)))
+                    .map(pdf -> List.of(new EmailAttachment(fileName, "application/pdf", pdf)))
                     .orElse(List.of());
         } catch (RuntimeException ex) {
-            log.warn("Could not render the closure certificate for loan {} (sending LOAN_CLOSED without "
-                    + "the attachment): {}", e.loanId(), ex.getMessage());
+            log.warn("Could not render the NOC for loan {} (sending LOAN_NOC_ISSUED without the "
+                    + "attachment): {}", e.loanId(), ex.getMessage());
             return List.of();
         }
     }

@@ -417,6 +417,12 @@ export interface LoanView {
   /** Penalty-free days after the due date this loan was written with (1 on legacy loans, 0 on new ones).
    *  Optional: an older backend omits it, and a missing value reads as 1 (`loanGraceDays`). */
   graceDays?: number;
+  /** First day the NOC e-mail may go out — two days after closure (V106). Null when open or closed before V106. */
+  nocDueOn?: string | null;
+  /** When the NOC e-mail was sent. Null until then. */
+  nocSentAt?: string | null;
+  /** Why the daily NOC pass last held it back (e.g. PAYMENT_PENDING_VERIFICATION). Null when clear. */
+  nocHoldReason?: string | null;
 }
 
 /** The loan's grace days, defaulting to the legacy 1 when the backend did not send the field. */
@@ -1518,9 +1524,13 @@ export const borrowerApi = {
   /** Loan summary (net disbursed, due date, total repayable) once ACTIVE. */
   loan: (loanId: number) => bff<LoanView>(`${BORROWER_LOAN_BASE}/${loanId}`, "GET"),
 
-  /** No Dues certificate (or settlement closure letter) PDF of a CLOSED loan — open with `openDocument`. */
+  /** NOC (or settlement closure letter) PDF of a CLOSED, reconciled loan — open with `openDocument`. */
   closureCertificate: (loanId: number) =>
     bff<DocumentContent>(`${BORROWER_LOAN_BASE}/${loanId}/closure-certificate`, "GET"),
+
+  /** Settlement letter PDF (terms of the approved full & final settlement) — open with `openDocument`. */
+  settlementLetter: (loanId: number) =>
+    bff<DocumentContent>(`${BORROWER_LOAN_BASE}/${loanId}/settlement-letter`, "GET"),
 
   /** Prepayment-aware balance as of a date (interest only to the day paid). */
   outstanding: (loanId: number, asOf?: string) =>
@@ -2318,6 +2328,14 @@ export const staffApi = {
 
   // --- loan view (staff) ---
   loan: (loanId: number) => bff<LoanView>(`${STAFF_LOAN_BASE}/${loanId}`, "GET"),
+
+  /** The loan's NOC (or settlement closure letter) PDF; refused until it is closed and reconciled. */
+  loanClosureCertificate: (loanId: number) =>
+    bff<DocumentContent>(`${STAFF_LOAN_BASE}/${loanId}/closure-certificate`, "GET"),
+
+  /** The settlement letter PDF of the loan's approved settlement (`NO_APPROVED_SETTLEMENT` otherwise). */
+  loanSettlementLetter: (loanId: number) =>
+    bff<DocumentContent>(`${STAFF_LOAN_BASE}/${loanId}/settlement-letter`, "GET"),
 
   outstanding: (loanId: number, asOf: string) =>
     bff<OutstandingView>(

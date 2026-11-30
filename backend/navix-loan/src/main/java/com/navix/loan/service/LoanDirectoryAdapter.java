@@ -51,6 +51,7 @@ public class LoanDirectoryAdapter implements LoanDirectory {
     private final RepaymentService repaymentService;
     private final CustomerReviewService reviewService;
     private final com.navix.loan.pdf.ClosureCertificatePdfRenderer certificateRenderer;
+    private final LoanLetterArchive letterArchive;
 
     @Override
     @Transactional(readOnly = true)
@@ -265,9 +266,15 @@ public class LoanDirectoryAdapter implements LoanDirectory {
                             .map(LoanApplication::getId).orElse(null);
                     String name = reviewService.latestProfile(loan.getCustomerId())
                             .map(CustomerProfile::getFullName).orElse(null);
-                    return certificateRenderer.render(loanId, applicationId, name, loan.getPrincipal(),
+                    byte[] pdf = certificateRenderer.render(loanId, applicationId, name, loan.getPrincipal(),
                             loan.getDisbursedOn(), closedOn, balance.verifiedPaise(),
                             balance.settledAmountPaise());
+                    // Every generation (a download or the NOC e-mail) is filed in the documents.
+                    boolean settled = balance.settledAmountPaise() != null;
+                    letterArchive.archive(applicationId,
+                            settled ? LoanLetterArchive.SETTLEMENT_CLOSURE_LETTER : LoanLetterArchive.NOC,
+                            com.navix.loan.pdf.ClosureCertificatePdfRenderer.fileName(loanId, settled), pdf);
+                    return pdf;
                 });
     }
 

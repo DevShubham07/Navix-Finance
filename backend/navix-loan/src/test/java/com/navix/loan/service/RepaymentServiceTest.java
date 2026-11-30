@@ -217,6 +217,8 @@ class RepaymentServiceTest {
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.VERIFIED);
         assertThat(loan.getOutstanding()).isZero();
         assertThat(loan.getStatus()).isEqualTo(LoanStatus.CLOSED);
+        // The NOC is scheduled for the second day after closure (V106).
+        assertThat(loan.getNocDueOn()).isEqualTo(today().plusDays(NocService.DELAY_DAYS));
         // Full repayment also closes the application aggregate (ACTIVE → CLOSED).
         verify(applicationFlowService).closeForLoan(1L);
     }
@@ -247,6 +249,8 @@ class RepaymentServiceTest {
         assertThat(loan.getOutstanding()).isZero();
         // Frozen on the day the money moved — not the day the paperwork caught up.
         assertThat(loan.getClosedOn()).isEqualTo(paidOn);
+        // A closing payment dated two days back must not skip the NOC wait: counted from today.
+        assertThat(loan.getNocDueOn()).isEqualTo(today().plusDays(NocService.DELAY_DAYS));
         verify(applicationFlowService).closeForLoan(1L);
     }
 

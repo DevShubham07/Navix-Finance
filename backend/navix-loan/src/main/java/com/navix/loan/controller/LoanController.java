@@ -10,7 +10,12 @@ import com.navix.loan.dto.LoanDtos.PaymentView;
 import com.navix.loan.dto.LoanDtos.TransactionView;
 import com.navix.loan.entity.Payment;
 import com.navix.loan.entity.Loan;
+import com.navix.loan.pdf.ClosureCertificatePdfRenderer;
+import com.navix.loan.pdf.SettlementLetterPdfRenderer;
+import com.navix.loan.service.LoanLetterArchive;
+import com.navix.loan.service.NocService;
 import com.navix.loan.service.RepaymentService;
+import com.navix.loan.service.SettlementLetterService;
 import com.navix.loan.service.TransactionService;
 import com.navix.loan.service.TransactionService.BorrowerRef;
 import java.time.LocalDate;
@@ -37,6 +42,8 @@ public class LoanController {
     private final TransactionService transactionService;
     private final com.navix.loan.service.CustomerService customerService;
     private final com.navix.common.loan.LoanDirectory loanDirectory;
+    private final NocService nocService;
+    private final SettlementLetterService settlementLetterService;
 
     @GetMapping("/{loanId}")
     public ApiResponse<LoanView> getLoan(@PathVariable Long loanId) {
@@ -49,18 +56,41 @@ public class LoanController {
     }
 
     /**
-     * The No Dues certificate (or settlement closure letter) of a CLOSED loan, as base64 PDF for the
-     * borrower's Past loans download. Owner-or-staff, same as the loan read; rendered on demand.
+     * The closure document of a CLOSED loan — the NOC, or the Settlement Closure Letter when an approved
+     * settlement closed it — as base64 PDF, for the borrower's Past loans / dashboard and the staff
+     * Customer 360. Owner-or-staff, same as the loan read; rendered on demand. Refused with
+     * {@code NOC_NOT_READY} while any payment on the loan is unreconciled ({@link NocService}).
      */
     @GetMapping("/{loanId}/closure-certificate")
     public ApiResponse<com.navix.loan.dto.ReviewDtos.DocumentContentView> closureCertificate(
             @PathVariable Long loanId) {
-        readableLoan(loanId);
+        Loan loan = readableLoan(loanId);
+        nocService.requireIssuable(loan);
         byte[] pdf = loanDirectory.closureCertificate(loanId).orElseThrow(() -> new BusinessException(
                 "LOAN_NOT_CLOSED", "The certificate is available once the loan is closed"));
-        return ApiResponse.ok(new com.navix.loan.dto.ReviewDtos.DocumentContentView(null,
-                "NO_DUES_CERTIFICATE", "DhanBoost-No-Dues-Certificate-" + loanId + ".pdf", "application/pdf",
-                java.util.Base64.getEncoder().encodeToString(pdf)));
+        boolean settled = repaymentService.approvedSettlementAmount(loanId).isPresent();
+        return ApiResponse.ok(pdfView(settled ? LoanLetterArchive.SETTLEMENT_CLOSURE_LETTER : LoanLetterArchive.NOC,
+                ClosureCertificatePdfRenderer.fileName(loanId, settled), pdf));
+    }
+
+    /**
+     * The Settlement Letter — the terms of the loan's operative approved settlement (dues on the
+     * approval day, the agreed figure, the waiver, paid so far, balance to settle) — as base64 PDF.
+     * Available from approval onwards, closed or not. Owner-or-staff; {@code NO_APPROVED_SETTLEMENT}
+     * when the loan has none.
+     */
+    @GetMapping("/{loanId}/settlement-letter")
+    public ApiResponse<com.navix.loan.dto.ReviewDtos.DocumentContentView> settlementLetter(
+            @PathVariable Long loanId) {
+        Loan loan = readableLoan(loanId);
+        return ApiResponse.ok(pdfView(LoanLetterArchive.SETTLEMENT_LETTER, SettlementLetterPdfRenderer.fileName(loanId),
+                settlementLetterService.render(loan)));
+    }
+
+    private static com.navix.loan.dto.ReviewDtos.DocumentContentView pdfView(String docType, String fileName,
+                                                                              byte[] pdf) {
+        return new com.navix.loan.dto.ReviewDtos.DocumentContentView(null, docType, fileName, "application/pdf",
+                java.util.Base64.getEncoder().encodeToString(pdf));
     }
 
     /**

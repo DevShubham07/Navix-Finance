@@ -5,6 +5,7 @@ import com.navix.collections.entity.Settlement;
 import com.navix.collections.entity.SettlementStatus;
 import com.navix.collections.repository.CollectionCaseRepository;
 import com.navix.collections.repository.SettlementRepository;
+import com.navix.common.collections.ApprovedSettlement;
 import com.navix.common.collections.SettlementDirectory;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -50,6 +51,19 @@ public class SettlementDirectoryAdapter implements SettlementDirectory {
                         // The most recently approved settlement is the operative full-and-final figure.
                         .max(BY_APPROVED_AT)
                         .map(Settlement::getSettlementAmount));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<ApprovedSettlement> approvedSettlement(Long loanId) {
+        if (loanId == null) {
+            return Optional.empty();
+        }
+        return caseRepository.findByLoanId(loanId)
+                .flatMap(c -> settlementRepository.findByCollectionCaseId(c.getId()).stream()
+                        .filter(s -> s.getStatus() == SettlementStatus.APPROVED && s.getSettlementAmount() != null)
+                        .max(BY_APPROVED_AT)
+                        .map(s -> new ApprovedSettlement(s.getId(), s.getSettlementAmount(), s.getApprovedAt())));
     }
 
     @Override

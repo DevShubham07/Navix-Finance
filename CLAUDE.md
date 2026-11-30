@@ -134,7 +134,7 @@ backend/                       Spring Boot, Maven multi-module (com.navix)
   navix-onboarding/, navix-kyc/ legacy; their routes are denyAll in SecurityConfig — do not build on them
   navix-app/                   ★ the only bootable module: auth, SecurityConfig, JwtAuthFilter, schedulers,
                                dashboard, reports, search, skip trace, BSA, provider workbench, Flyway
-    src/main/resources/db/migration/   V1..V105 (the real schema)
+    src/main/resources/db/migration/   V1..V106 (the real schema)
   (navix-disbursement/ is a dead directory — only a stale target/, not in the pom)
 frontend/src/
   app/(marketing)/             public site — raw-HTML pages from _content/*.ts + marketing-scripts.tsx
@@ -240,6 +240,22 @@ usable UMRN, in which case the registered mandate hands the file off. A sanction
 bank-confirmed). When the penalty-aware outstanding reaches 0, the loan closes and
 `closeForLoan` moves the application `ACTIVE/OVERDUE → CLOSED`. An approved settlement caps the
 payable and closes the loan when met.
+
+**Loan letters & the NOC (V106).** Three PDFs (`navix-loan/.../pdf`, shared look in `LetterPdf`):
+the **Settlement Letter** (`GET /api/loan/{id}/settlement-letter`, from approval onwards — dues on the
+approval day, settlement figure, waiver, paid, balance) and, once CLOSED, the **NOC** or — for a loan
+closed by settlement — the **Settlement Closure Letter** (`GET /api/loan/{id}/closure-certificate`).
+Downloadable on the borrower dashboard + Past loans and the staff Customer 360 loan card (+ Settlements
+page rows). The NOC download is refused (`NOC_NOT_READY`) while `NocService.holdReason` finds anything
+unreconciled: a `PENDING_VERIFICATION` payment, an open PayU order or unresolved PayU review row, a
+NACH debit in flight / `FAILED_TECHNICAL`, a pending collections payment, or a balance above 0.
+**Auto-NOC:** closing stamps `loan.noc_due_on` = max(closedOn, today) + 2; `NocDispatchScheduler`
+(11:00 IST, flag `noc-auto-send`) e-mails it (`LOAN_NOC_ISSUED`, IN_APP + EMAIL, PDF attached) once the
+checks pass, retrying daily and recording `noc_hold_reason`; `noc_sent_at` is set once, by a guarded
+UPDATE. The LOAN_CLOSED e-mail no longer attaches it. Loans closed before V106 have no `noc_due_on`
+and are never auto-sent. **Every generation is filed in the application's documents**
+(`LoanLetterArchive`, doc types `SETTLEMENT_LETTER` / `NOC` / `SETTLEMENT_CLOSURE_LETTER`, S3 +
+the newest row refreshed in place).
 
 **NACH debit (`digio-debit`, off).** `MandateDebitScheduler` presents at **DPD 1, 3, 5, 9** (10:00
 IST); collections staff can present manually (`POST /api/collections/loans/{loanId}/debit`,
@@ -497,7 +513,7 @@ capped at 27 days + 5 penalty days (₹1,000) → ₹13,700. Prepaid on 2026-06-
 
 ## 10. Data model & migrations
 
-Flyway migrations live in **`backend/navix-app/src/main/resources/db/migration/`** — **V1..V105**,
+Flyway migrations live in **`backend/navix-app/src/main/resources/db/migration/`** — **V1..V106**,
 contiguous, applied on boot. Each file's header comment explains *why*; the index is
 [`docs/MIGRATIONS.md`](docs/MIGRATIONS.md).
 
@@ -548,8 +564,8 @@ contiguous, applied on boot. Each file's header comment explains *why*; the inde
 - **Ports, not providers.** Identity/bureau/penny-drop/DigiLocker go through `VerificationPort`;
   eSign through `EsignPort`; mandates through `MandatePort`.
 - **Schedulers are single-instance** (no distributed lock): payment reminders 09:00 **server time (UTC — 14:30 IST; the cron has no zone)**, employment retry
-  hourly :30, provider health hourly :15, NACH debit sweep 10:00 IST, PayU reconcile every 5 min,
-  provider-history purge 02:15.
+  hourly :30, provider health hourly :15, NACH debit sweep 10:00 IST, NOC sweep 11:00 IST, PayU
+  reconcile every 5 min, provider-history purge 02:15.
 - **Feature flags** live in `feature_flag`, are changed by SQL **except** the ADMIN-flippable ones, and
   are read uncached via `FeatureFlagService.isEnabled(key, defaultWhenMissing)`. ADMIN can flip
   `onboarding-paused`, `applications-closed`, `payu-repayment` (Staff → Settings) and the **BRE rules**
@@ -584,6 +600,7 @@ contiguous, applied on boot. Each file's header comment explains *why*; the inde
 | `admin-messaging` | off | off | customer messaging, templates writes, discount offers |
 | `reference-otp` | off | off | OTP-confirm each reference |
 | `esign-documents` | off | off | admin eSign documents (billable, binding) |
+| `noc-auto-send` | no row | **on** | daily NOC e-mail from the second day after closure (kill switch) |
 
   The DB seed is not the production state — e.g. `digio-mandate` is on in production per the Digio
   runbook. Check the live table before reasoning about a flag.
