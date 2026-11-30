@@ -39,7 +39,8 @@ import org.springframework.transaction.annotation.Transactional;
  * <p><b>Reconciliation</b> ({@link #holdReason}): the loan is still CLOSED, the penalty- and
  * settlement-aware balance is 0, and no money on it is still unresolved — no repayment awaiting the
  * Accountant, no PayU checkout still open or awaiting review, no NACH debit in flight or awaiting its
- * reconcile pass, and no collections payment awaiting the Head or the Accountant. The same checks
+ * reconcile pass, no collections payment awaiting the Head or the Accountant, and no approved
+ * settlement below what was actually paid. The same checks
  * gate the download, so the certificate never states "no dues" while any of that is open.
  */
 @Service
@@ -67,7 +68,12 @@ public class NocService {
         PAYU_PAYMENT_OPEN("An online payment on this loan is still being confirmed"),
         PAYU_REVIEW_OPEN("An online payment on this loan is under review"),
         DEBIT_IN_FLIGHT("An auto-debit on this loan is still being processed"),
-        COLLECTION_PAYMENT_PENDING("A payment collected on this loan is still being verified");
+        COLLECTION_PAYMENT_PENDING("A payment collected on this loan is still being verified"),
+        /**
+         * An approved settlement below what was actually paid: the settlement letters would state a
+         * figure the payments contradict (e.g. the waiver keyed in as the settlement amount).
+         */
+        SETTLEMENT_NEEDS_REVIEW("The settlement amount on this loan is under review");
 
         private final String message;
 
@@ -120,7 +126,11 @@ public class NocService {
         if (collectionCaseDirectory.hasPendingPayment(id)) {
             return Optional.of(HoldReason.COLLECTION_PAYMENT_PENDING);
         }
-        if (repaymentService.outstandingBreakdownAsOf(loan, null).outstandingPaise() > 0L) {
+        var balance = repaymentService.outstandingBreakdownAsOf(loan, null);
+        if (balance.settledAmountPaise() != null && balance.verifiedPaise() > balance.settledAmountPaise()) {
+            return Optional.of(HoldReason.SETTLEMENT_NEEDS_REVIEW);
+        }
+        if (balance.outstandingPaise() > 0L) {
             return Optional.of(HoldReason.BALANCE_DUE);
         }
         return Optional.empty();

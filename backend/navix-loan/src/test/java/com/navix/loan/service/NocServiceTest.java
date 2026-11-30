@@ -102,6 +102,16 @@ class NocServiceTest {
         when(repaymentService.outstandingBreakdownAsOf(loan, null))
                 .thenReturn(new RepaymentService.OutstandingBreakdown(500L, 0L, 0L, 1_000_000L, null, 30, 0));
         assertThat(service.holdReason(loan)).contains(HoldReason.BALANCE_DUE);
+
+        // Paid more than the approved settlement (the waiver keyed in as the amount): held for review.
+        when(repaymentService.outstandingBreakdownAsOf(loan, null))
+                .thenReturn(new RepaymentService.OutstandingBreakdown(0L, 0L, 0L, 1_030_000L, 200_000L, 30, 0));
+        assertThat(service.holdReason(loan)).contains(HoldReason.SETTLEMENT_NEEDS_REVIEW);
+
+        // Paid exactly the settlement: issuable.
+        when(repaymentService.outstandingBreakdownAsOf(loan, null))
+                .thenReturn(new RepaymentService.OutstandingBreakdown(0L, 0L, 0L, 3_050_000L, 3_050_000L, 30, 0));
+        assertThat(service.holdReason(loan)).isEmpty();
     }
 
     @Test

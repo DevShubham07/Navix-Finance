@@ -48,6 +48,13 @@ export const CUSTOMER_LEVEL_DOC_TYPES = new Set([
   "PAN_CARD_BACK",
 ]);
 
+/**
+ * Letters the platform issues on a loan (LoanLetterArchive). Pulled out of the per-application
+ * collapsibles into one "Loan letters" section, so a past loan's NOC / settlement letters are visible
+ * without expanding an older application.
+ */
+export const LOAN_LETTER_DOC_TYPES = new Set(["NOC", "SETTLEMENT_LETTER", "SETTLEMENT_CLOSURE_LETTER"]);
+
 /** Friendly labels for docTypes shown to staff; unlisted types fall back to the raw string. */
 export const DOC_TYPE_LABELS: Record<string, string> = {
   SALARY_SLIP: "Salary slip",
@@ -142,9 +149,18 @@ export function useCustomerDocumentGroups(customerId: number) {
     byType.set(docType, current);
     return byType;
   }, new Map<string, typeof customerDocuments>());
+  // Newest application first (the groups' order), so the latest loan's letters lead.
+  const loanLetters = groups.flatMap((group) =>
+    group.documents
+      .filter((doc) => LOAN_LETTER_DOC_TYPES.has(doc.docType.toUpperCase()))
+      .map((doc) => ({ applicationId: group.applicationId, doc })),
+  );
   const applicationGroups = groups.map((group) => ({
     ...group,
-    documents: group.documents.filter((doc) => !CUSTOMER_LEVEL_DOC_TYPES.has(doc.docType.toUpperCase())),
+    documents: group.documents.filter((doc) => {
+      const type = doc.docType.toUpperCase();
+      return !CUSTOMER_LEVEL_DOC_TYPES.has(type) && !LOAN_LETTER_DOC_TYPES.has(type);
+    }),
   }));
   const del = useMutation({
     mutationFn: ({ appId, docId }: { appId: number; docId: number }) => staffApi.deleteDocument(appId, docId),
@@ -153,12 +169,12 @@ export function useCustomerDocumentGroups(customerId: number) {
       toast.success("Document deleted");
     },
   });
-  return { groupsQ, groups, customerDocuments, customerByType, applicationGroups, del, isAdmin };
+  return { groupsQ, groups, customerDocuments, customerByType, loanLetters, applicationGroups, del, isAdmin };
 }
 
 /** Customer identity proofs are grouped by type; loan-specific documents stay under applications. */
 function GroupedDocumentsTab({ customerId }: { customerId: number }) {
-  const { groupsQ, groups, customerDocuments, customerByType, applicationGroups, del, isAdmin } =
+  const { groupsQ, groups, customerDocuments, customerByType, loanLetters, applicationGroups, del, isAdmin } =
     useCustomerDocumentGroups(customerId);
   const [openIds, setOpenIds] = React.useState<Set<number> | null>(null);
 
@@ -176,6 +192,23 @@ function GroupedDocumentsTab({ customerId }: { customerId: number }) {
 
   return (
     <div className="space-y-2">
+      {loanLetters.length > 0 && (
+        <Section title="Loan letters">
+          <ul className="space-y-1.5">
+            {loanLetters.map(({ applicationId, doc }) => (
+              <DocRow
+                key={`${applicationId}-${doc.id}`}
+                appId={applicationId}
+                doc={doc}
+                sourceMeta={`Application #${applicationId} · issued ${formatDateTime(doc.uploadedAt)}`}
+                canDelete={isAdmin}
+                onDelete={() => del.mutate({ appId: applicationId, docId: doc.id })}
+                deleting={del.isPending && del.variables?.appId === applicationId && del.variables.docId === doc.id}
+              />
+            ))}
+          </ul>
+        </Section>
+      )}
       {customerDocuments.length > 0 && (
         <Section title="Customer documents">
           <div className="space-y-4">

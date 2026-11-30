@@ -33,7 +33,10 @@ public class SettlementLetterService {
     private final SettlementLetterPdfRenderer renderer;
     private final LoanLetterArchive letterArchive;
 
-    /** @throws BusinessException {@code NO_APPROVED_SETTLEMENT} when the loan has no approved settlement */
+    /**
+     * @throws BusinessException {@code NO_APPROVED_SETTLEMENT} when the loan has no approved settlement;
+     *                           {@code SETTLEMENT_NEEDS_REVIEW} when more was paid than the settlement amount
+     */
     @Transactional(readOnly = true)
     public byte[] render(Loan loan) {
         ApprovedSettlement settlement = repaymentService.approvedSettlement(loan.getId())
@@ -44,6 +47,10 @@ public class SettlementLetterService {
         var atApproval = repaymentService.outstandingBreakdownAsOf(loan, approvedOn);
         long totalDues = loan.getPrincipal() + atApproval.interestPaise() + atApproval.penaltyPaise();
         long paid = repaymentService.outstandingBreakdownAsOf(loan, null).verifiedPaise();
+        if (paid > settlement.amountPaise()) {
+            // The letter would state a settlement the payments contradict (NocService.SETTLEMENT_NEEDS_REVIEW).
+            throw new BusinessException("SETTLEMENT_NEEDS_REVIEW", "The settlement amount on this loan is under review");
+        }
         Long applicationId = applicationRepository.findByLoanId(loan.getId())
                 .map(LoanApplication::getId).orElse(null);
         String name = reviewService.latestProfile(loan.getCustomerId())

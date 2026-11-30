@@ -17,9 +17,10 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 
 /**
- * One-off ADMIN backfill: files the NOC — or, for a settled loan, the Settlement Closure Letter — in
- * the documents of every loan that closed before letters were kept (V106). Those borrowers got the
- * certificate on their closing e-mail, but it was rendered on the fly and never stored.
+ * One-off ADMIN backfill: files the NOC — or, for a settled loan, the Settlement Closure Letter <b>and</b>
+ * the Settlement Letter — in the documents of every closed loan that is missing them (loans closed
+ * before letters were kept, V106). Those borrowers got the certificate on their closing e-mail, but it
+ * was rendered on the fly and never stored.
  *
  * <p><b>Sends nothing</b>: it renders and files ({@link LoanDirectory#closureCertificate} →
  * {@link LoanLetterArchive}), never e-mails. Skips a loan whose application already holds a closure
@@ -43,6 +44,10 @@ public class ClosureLetterBackfillService {
     private final ApplicationDocumentRepository documentRepository;
     private final NocService nocService;
     private final LoanDirectory loanDirectory;
+    private final RepaymentService repaymentService;
+    private final SettlementLetterService settlementLetterService;
+
+    private static final List<String> SETTLEMENT_LETTER_TYPE = List.of(LoanLetterArchive.SETTLEMENT_LETTER);
 
     /** How many closed loans there are, and how many already hold a filed closure letter. */
     public record Status(long closedLoans, long withLetter, long withoutLetter) {
@@ -78,7 +83,11 @@ public class ClosureLetterBackfillService {
                     noApp++;
                     continue;
                 }
-                if (documentRepository.existsByApplicationIdAndDocTypeIn(appId, CLOSURE_TYPES)) {
+                boolean settled = repaymentService.approvedSettlementAmount(loan.getId()).isPresent();
+                boolean needClosure = !documentRepository.existsByApplicationIdAndDocTypeIn(appId, CLOSURE_TYPES);
+                boolean needSettlementLetter = settled
+                        && !documentRepository.existsByApplicationIdAndDocTypeIn(appId, SETTLEMENT_LETTER_TYPE);
+                if (!needClosure && !needSettlementLetter) {
                     already++;
                     continue;
                 }
@@ -87,8 +96,15 @@ public class ClosureLetterBackfillService {
                     held.merge(hold.get().name(), 1, Integer::sum);
                     continue;
                 }
-                loanDirectory.closureCertificate(loan.getId()); // renders and files it
-                if (documentRepository.existsByApplicationIdAndDocTypeIn(appId, CLOSURE_TYPES)) {
+                if (needClosure) {
+                    loanDirectory.closureCertificate(loan.getId()); // renders and files it
+                }
+                if (needSettlementLetter) {
+                    settlementLetterService.render(loan); // renders and files it
+                }
+                if ((!needClosure || documentRepository.existsByApplicationIdAndDocTypeIn(appId, CLOSURE_TYPES))
+                        && (!needSettlementLetter
+                            || documentRepository.existsByApplicationIdAndDocTypeIn(appId, SETTLEMENT_LETTER_TYPE))) {
                     filed++;
                 } else {
                     failed++;

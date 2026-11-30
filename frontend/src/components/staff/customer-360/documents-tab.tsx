@@ -18,9 +18,12 @@ import { can as rbacCan, type Permission } from "@/lib/auth/rbac";
 
 const GRID = "grid gap-3 md:grid-cols-3";
 
-/** Customer documents (by type) then Application #N collapsibles, each a 3-column grid of DocCards. */
+/**
+ * Loan letters (NOC / settlement letters, every application), customer documents (by type), then
+ * Application #N collapsibles, each a 3-column grid of DocCards.
+ */
 export function DocumentsTab({ customerId }: { customerId: number }) {
-  const { groupsQ, groups, customerDocuments, customerByType, applicationGroups, del, isAdmin } =
+  const { groupsQ, groups, customerDocuments, customerByType, loanLetters, applicationGroups, del, isAdmin } =
     useCustomerDocumentGroups(customerId);
   const sess = useStaffSession().session;
   const role = sess?.role;
@@ -41,6 +44,7 @@ export function DocumentsTab({ customerId }: { customerId: number }) {
 
   // Stable numbers: count every document, collapsed groups included.
   const numbers = new Map<string, number>();
+  loanLetters.forEach(({ applicationId, doc }) => numbers.set(`${applicationId}-${doc.id}`, numbers.size + 1));
   Array.from(customerByType.values()).flat().forEach(({ applicationId, doc }) => numbers.set(`${applicationId}-${doc.id}`, numbers.size + 1));
   applicationGroups.forEach((g) => g.documents.forEach((doc) => numbers.set(`${g.applicationId}-${doc.id}`, numbers.size + 1)));
   const num = (appId: number, doc: DocumentView) => numbers.get(`${appId}-${doc.id}`) ?? 0;
@@ -73,6 +77,11 @@ export function DocumentsTab({ customerId }: { customerId: number }) {
 
   return (
     <div className="space-y-3">
+      {loanLetters.length > 0 && (
+        <Section title="Loan letters">
+          <div className={GRID}>{loanLetters.map(({ applicationId, doc }) => card(applicationId, doc))}</div>
+        </Section>
+      )}
       {customerDocuments.length > 0 && (
         <Section title="Customer documents">
           <div className="space-y-4">
