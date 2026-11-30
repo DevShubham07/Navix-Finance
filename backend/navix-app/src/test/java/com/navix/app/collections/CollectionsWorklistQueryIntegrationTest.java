@@ -1,5 +1,7 @@
 package com.navix.app.collections;
 
+import com.navix.common.collections.CollectionStage;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.navix.collections.service.CollectionsWorklistQuery;
@@ -115,8 +117,14 @@ class CollectionsWorklistQueryIntegrationTest {
                 + " created_at, created_by) values (?, ?, ?, ?, ?, ?, now(), 'test')",
                 app, name, "ABCDE" + (1000 + customerId) + "F", "90000000" + customerId, employer, salary);
         if (officer != null) {
-            jdbc.update("insert into collection_case (id, loan_id, assigned_officer_id, created_at) values (?, ?, ?, now())",
-                    UUID.randomUUID(), loanId, officer);
+            // `officer` is who OWNS the case in its loan's stage. From DPD 8 that is the recovery officer
+            // (CollectionStage); the collection slot then holds the OTHER officer as handoff history, which
+            // must never count as ownership — not in an executive's scope, the officer filter or search.
+            boolean recovery = CollectionStage.of(DPD.daysPastDue(due, TODAY)) == CollectionStage.RECOVERY;
+            Long collectionOfficer = recovery ? (officer == meera ? ravi : meera) : officer;
+            jdbc.update("insert into collection_case (id, loan_id, assigned_officer_id, recovery_officer_id, created_at)"
+                    + " values (?, ?, ?, ?, now())",
+                    UUID.randomUUID(), loanId, collectionOfficer, recovery ? officer : null);
         }
         String officerName = officer == null ? null : officer == meera ? "Meera Krishnan" : "Ravi Nair";
         seeded.add(new Seed(loanId, customerId, name, employer, principal, salary, due, status, officerName, officer));
