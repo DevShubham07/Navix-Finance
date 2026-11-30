@@ -99,7 +99,7 @@ describe("mandate:debit", () => {
 describe("the recovery agency (external) is firewalled to its recovery book", () => {
   it("never holds a whole-book or money-approval token", () => {
     for (const r of ["RECOVERY_HEAD", "RECOVERY_EXECUTIVE"] as const) {
-      for (const p of ["customer:view:all", "customer:assign", "loan:register", "leads:import", "recovery:approve", "staff:manage"] as const) {
+      for (const p of ["customer:view:all", "customer:assign", "loan:register", "leads:import", "recovery:approve", "staff:manage", "mandate:debit", "mandate:override", "loan:activate"] as const) {
         expect(can(r, r, p)).toBe(false);
       }
       expect(can(r, r, "customer:view")).toBe(true);

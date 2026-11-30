@@ -185,12 +185,12 @@ const ROLE_PERMISSIONS: Record<StaffRole, Permission[]> = {
   // team (recovery:team). Which rows a button acts on is decided by lib/collections/stage.ts.
   RECOVERY_HEAD: [
     "collections:manage",
-    "mandate:debit",
     "customer:view",
     "collections:overview",
     "recovery:team",
   ],
-  RECOVERY_EXECUTIVE: ["collections:interact", "mandate:debit", "customer:view", "loan:pipeline"],
+  // No mandate:debit for the agency: it never presents/cancels a NACH debit or changes a mandate.
+  RECOVERY_EXECUTIVE: ["collections:interact", "customer:view", "loan:pipeline"],
   // Telecaller: view customers, enter DSA-style leads, disposition calls, self-assign chase-up
   // work off the telecalling queue. No lifecycle permission.
   TELECALLER: ["customer:view", "leads:manage", "customer:assign", "leads:import"],

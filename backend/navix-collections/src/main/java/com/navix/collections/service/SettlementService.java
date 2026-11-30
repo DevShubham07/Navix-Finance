@@ -51,7 +51,10 @@ public class SettlementService {
     // given settlement is the loan's live CollectionStage (Collection up to DPD 7, Recovery from DPD 8).
     private static final String[] DESK_ROLES = {"COLLECTION_EXECUTIVE", "COLLECTION_HEAD",
             "RECOVERY_EXECUTIVE", "RECOVERY_HEAD"};
-    private static final String[] HEAD_ROLES = {"COLLECTION_HEAD", "RECOVERY_HEAD"};
+    // Who decides money: the Collection Head (collection-stage loans) and ADMIN (always passes
+    // requireOneOf; the only approver on recovery-stage loans — assertMayApprove). Never the external
+    // recovery agency, which proposes and records but never approves.
+    private static final String[] HEAD_ROLES = {"COLLECTION_HEAD"};
 
     private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
 

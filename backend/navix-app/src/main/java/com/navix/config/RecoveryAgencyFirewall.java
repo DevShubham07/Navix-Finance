@@ -88,7 +88,8 @@ public class RecoveryAgencyFirewall extends OncePerRequestFilter {
         // parameters, so a raw URI carrying either is refused outright.
         String raw = request.getRequestURI();
         String path = PATHS.getPathWithinApplication(request);
-        if (raw.indexOf('%') < 0 && raw.indexOf(';') < 0 && (!path.startsWith("/api/") || allowed(path))) {
+        if (raw.indexOf('%') < 0 && raw.indexOf(';') < 0
+                && (!path.startsWith("/api/") || allowed(request.getMethod(), path))) {
             chain.doFilter(request, response);
             return;
         }
@@ -102,7 +103,30 @@ public class RecoveryAgencyFirewall extends OncePerRequestFilter {
         JSON.writeValue(response.getOutputStream(), ApiResponse.failure(error));
     }
 
-    /** Whether a recovery-agency token may call {@code path}. Package-private for the unit test. */
+    /**
+     * Writes in the Customer 360 / application / loan areas are deny-by-default for the agency: those
+     * controllers hold credit, disbursement, profile, mandate and correction actions guarded per service,
+     * and the agency needs none of them — only a remark or a call log on its own customers. Anything
+     * else that changes data there is refused here, whatever the service would have said.
+     */
+    private static final Pattern CUSTOMER_WRITES = Pattern.compile("^/api/customers/\\d+/(remarks|call-logs)/?$");
+    private static final List<String> READ_ONLY_AREAS = List.of("/api/customers", "/api/applications", "/api/loan");
+
+    /** Whether a recovery-agency token may call {@code method path}. Package-private for the unit test. */
+    static boolean allowed(String method, String path) {
+        boolean read = "GET".equalsIgnoreCase(method) || "HEAD".equalsIgnoreCase(method)
+                || "OPTIONS".equalsIgnoreCase(method);
+        if (!read && !CUSTOMER_WRITES.matcher(path).matches()) {
+            for (String area : READ_ONLY_AREAS) {
+                if (path.equals(area) || path.startsWith(area + "/")) {
+                    return false;
+                }
+            }
+        }
+        return allowed(path);
+    }
+
+    /** Whether a recovery-agency token may reach {@code path} at all (any method). */
     static boolean allowed(String path) {
         for (String denied : DENIED_WITHIN) {
             if (path.equals(denied) || path.startsWith(denied + "/")) {

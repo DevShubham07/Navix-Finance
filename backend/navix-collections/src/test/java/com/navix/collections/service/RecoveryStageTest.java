@@ -192,6 +192,16 @@ class RecoveryStageTest {
     }
 
     @Test
+    void theRecoveryHeadIsNotASettlementOrPaymentApproverAtAll() throws Exception {
+        // The approver lists themselves exclude the agency — not only the stage check downstream.
+        for (Class<?> svc : new Class<?>[] {SettlementService.class, CollectionPaymentService.class}) {
+            java.lang.reflect.Field f = svc.getDeclaredField("HEAD_ROLES");
+            f.setAccessible(true);
+            assertThat((String[]) f.get(null)).containsExactly("COLLECTION_HEAD");
+        }
+    }
+
+    @Test
     void theCollectionHeadStillApprovesCollectionStageMoney() {
         caseAtDpd(4);
         as("8", "COLLECTION_HEAD");

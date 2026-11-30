@@ -70,6 +70,18 @@ class DebitAuthorizationTest {
     }
 
     @Test
+    void theRecoveryAgencyNeverPresentsOrCancelsADebit() {
+        for (String role : new String[] {"RECOVERY_HEAD", "RECOVERY_EXECUTIVE"}) {
+            actAs(role);
+            assertThatThrownBy(() -> service.debit(LOAN, null))
+                    .isInstanceOf(BusinessException.class).extracting("code").isEqualTo("FORBIDDEN_ROLE");
+            assertThatThrownBy(() -> service.cancel(LOAN, 1L))
+                    .isInstanceOf(BusinessException.class).extracting("code").isEqualTo("FORBIDDEN_ROLE");
+        }
+        verifyNoInteractions(directory);
+    }
+
+    @Test
     void collectionHeadMayDebitAnyCase() {
         actAs("COLLECTION_HEAD");
         service.debit(LOAN, 100_000L);

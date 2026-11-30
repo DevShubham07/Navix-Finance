@@ -68,7 +68,10 @@ public class CollectionPaymentService {
     // Either team records; the stage's own Head releases (CollectionStage: Recovery from DPD 8).
     private static final String[] DESK_ROLES = {"COLLECTION_EXECUTIVE", "COLLECTION_HEAD",
             "RECOVERY_EXECUTIVE", "RECOVERY_HEAD"};
-    private static final String[] HEAD_ROLES = {"COLLECTION_HEAD", "RECOVERY_HEAD"};
+    // Who decides money: the Collection Head (collection-stage loans) and ADMIN (always passes
+    // requireOneOf; the only approver on recovery-stage loans — assertMayApprove). Never the external
+    // recovery agency, which proposes and records but never approves.
+    private static final String[] HEAD_ROLES = {"COLLECTION_HEAD"};
     private static final String CHECKER_ROLE = "ACCOUNTANT";
     private static final ZoneId IST_ZONE = ZoneId.of("Asia/Kolkata");
     private static final DpdCalculator DPD = new DpdCalculator();

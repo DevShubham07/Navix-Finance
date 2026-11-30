@@ -407,8 +407,12 @@ Seam: `frontend/src/lib/api/live-journey.ts`. The borrower can only call borrowe
 > handover, PayU review). Inside, data is the **live recovery book** (`CollectionCaseDirectory.recoveryBook*`:
 > ACTIVE/OVERDUE/IN_COLLECTIONS loans at DPD 8+; a Recovery Executive only their cases): `CustomerService.scope`,
 > `RepaymentService.requireReadableLoan`, `CollectionsService.requireAgencyReach`, and the settlements /
-> payments lists (live loans only). A customer drops out of reach when the loan closes. **A new endpoint is
-> closed to the agency by default — add it to the allowlist only if the agency's work needs it, and scope it.**
+> payments lists (live loans only). A customer drops out of reach when the loan closes. Writes inside
+> `/api/customers`, `/api/applications` and `/api/loan` are deny-by-default for the agency (only a remark or
+> a call log on its customers). The agency never approves/rejects settlements or releases/validates
+> payments (approver lists are COLLECTION_HEAD + ADMIN), never presents or cancels a NACH debit, and never
+> invites, cancels or re-accounts a mandate. **A new endpoint is closed to the agency by default — add it to
+> the allowlist only if the agency's work needs it, and scope it.**
 
 > **⚠ `DSA` is an authz *exclusion*, not just an absence of permissions.** Several controllers gate
 > with a deny-list (`requireStaff()` rejects only BORROWER/ANONYMOUS), so a new role is

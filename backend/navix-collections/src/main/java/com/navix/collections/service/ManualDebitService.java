@@ -31,6 +31,13 @@ public class ManualDebitService {
     /** The cross-book refund register is not case-scoped, so an executive does not get it. */
     private static final Set<String> REGISTER_ALLOWED = Set.of("COLLECTION_HEAD", "ADMIN");
     private static final String ALLOWED_MSG = "This action requires a Collection or Recovery role, or ADMIN";
+    /**
+     * Who may MOVE money — present a NACH debit, or withdraw one in flight: the internal collections desk
+     * and ADMIN. Never the external recovery agency, which reads a case's debit history but does not pull
+     * money from a borrower's account through the company's mandate.
+     */
+    private static final Set<String> MONEY_ALLOWED = Set.of("COLLECTION_HEAD", "COLLECTION_EXECUTIVE", "ADMIN");
+    private static final String MONEY_MSG = "Only the collections desk or ADMIN can present or cancel a debit";
 
     private final CollectionCaseRepository caseRepository;
     private final CollectionsService collectionsService;
@@ -96,6 +103,7 @@ public class ManualDebitService {
      * since stopping money is exactly what must still work with the feature switched off.
      */
     public DebitDirectory.DebitRecord cancel(Long loanId, Long debitId) {
+        requireMoneyRole();
         requireCaseAccess(loanId);
         caseRepository.findByLoanId(loanId).ifPresent(c -> collectionsService.assertCaseActionable(c.getId()));
         CurrentActor actor = ActorContext.get();
@@ -115,6 +123,13 @@ public class ManualDebitService {
     }
 
     /** The caller's real JWT role, once it is known to be allowed here. */
+    private static void requireMoneyRole() {
+        CurrentActor actor = ActorContext.get();
+        if (actor == null || !MONEY_ALLOWED.contains(actor.role())) {
+            throw new BusinessException("FORBIDDEN_ROLE", MONEY_MSG);
+        }
+    }
+
     private String requireCollectionsStaff() {
         CurrentActor actor = ActorContext.get();
         String role = actor == null ? null : actor.role();
@@ -126,8 +141,8 @@ public class ManualDebitService {
 
     private DebitDirectory.Result attempt(CurrentActor actor, Long loanId, Long amountPaise) {
         String role = actor == null ? null : actor.role();
-        if (role == null || !ALLOWED.contains(role)) {
-            throw new BusinessException("FORBIDDEN_ROLE", ALLOWED_MSG);
+        if (role == null || !MONEY_ALLOWED.contains(role)) {
+            throw new BusinessException("FORBIDDEN_ROLE", MONEY_MSG);
         }
         if (!featureFlags.isEnabled(FLAG, false)) {
             throw new BusinessException("DEBIT_DISABLED", "Debits are not enabled");

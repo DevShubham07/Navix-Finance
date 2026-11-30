@@ -60,6 +60,25 @@ class RecoveryAgencyFirewallTest {
     }
 
     @Test
+    void customer360IsReadOnlyForTheAgencyExceptRemarksAndCallLogs() {
+        assertThat(RecoveryAgencyFirewall.allowed("POST", "/api/customers/42/remarks")).isTrue();
+        assertThat(RecoveryAgencyFirewall.allowed("POST", "/api/customers/42/call-logs")).isTrue();
+        assertThat(RecoveryAgencyFirewall.allowed("GET", "/api/customers/42")).isTrue();
+        assertThat(RecoveryAgencyFirewall.allowed("GET", "/api/applications/7/mandate/history")).isTrue();
+        for (String[] w : new String[][] {{"PUT", "/api/customers/42/profile"}, {"POST", "/api/customers/42/sanctioned-amount"},
+                {"POST", "/api/customers/42/block"}, {"DELETE", "/api/customers/42"}, {"POST", "/api/customers/42/owner"},
+                {"POST", "/api/customers/42/mobile/request-otp"}, {"POST", "/api/applications/7/mandate/7/cancel-active"},
+                {"POST", "/api/applications/7/mandate/change-account"}, {"POST", "/api/applications/7/mandate/invite"},
+                {"POST", "/api/applications/7/sanction"}, {"POST", "/api/applications/7/documents"},
+                {"DELETE", "/api/applications/7/documents/3"}, {"POST", "/api/loan/9/repayments"}}) {
+            assertThat(RecoveryAgencyFirewall.allowed(w[0], w[1])).as(w[0] + " " + w[1]).isFalse();
+        }
+        // The agency's own work areas keep their writes (scoped by the services).
+        assertThat(RecoveryAgencyFirewall.allowed("POST", "/api/collections/cases/x/interactions")).isTrue();
+        assertThat(RecoveryAgencyFirewall.allowed("POST", "/api/staff")).isTrue();
+    }
+
+    @Test
     void encodedOrMatrixPathsCannotDodgeTheRules() throws Exception {
         ActorContext.set(new CurrentActor("15", "Ravi", "RECOVERY_HEAD"));
         // "%65" decodes to "e": Spring would route this to /api/customers/export.
