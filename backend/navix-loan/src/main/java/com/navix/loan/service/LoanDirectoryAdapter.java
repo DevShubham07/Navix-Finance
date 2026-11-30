@@ -268,7 +268,7 @@ public class LoanDirectoryAdapter implements LoanDirectory {
                             .map(CustomerProfile::getFullName).orElse(null);
                     byte[] pdf = certificateRenderer.render(loanId, applicationId, name, loan.getPrincipal(),
                             loan.getDisbursedOn(), closedOn, balance.verifiedPaise(),
-                            balance.settledAmountPaise());
+                            balance.settledAmountPaise(), repaymentService.verifiedPaymentLines(loanId));
                     // Every generation (a download or the NOC e-mail) is filed in the documents.
                     boolean settled = balance.settledAmountPaise() != null;
                     letterArchive.archive(applicationId,

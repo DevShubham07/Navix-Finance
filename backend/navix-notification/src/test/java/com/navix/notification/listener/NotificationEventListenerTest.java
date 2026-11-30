@@ -206,6 +206,9 @@ class NotificationEventListenerTest {
         verify(dispatcher).dispatch(org.mockito.ArgumentMatchers.eq(NotificationType.LOAN_CLOSED), ctx.capture());
         assertThat(ctx.getValue().attachments()).isEmpty();
         verify(loanDirectory, never()).closureCertificate(any());
+        assertThat(ctx.getValue().model())
+                .containsEntry("closedHow", "fully repaid and closed")
+                .containsEntry("closureDocument", "No Objection Certificate (NOC)");
     }
 
     @Test
@@ -214,7 +217,12 @@ class NotificationEventListenerTest {
         // REPAYMENT_VERIFIED is suppressed when it closes the loan.
         listener.onApplicationTransitioned(transition("SETTLED", "CLOSED"));
 
-        verify(dispatcher).dispatch(org.mockito.ArgumentMatchers.eq(NotificationType.LOAN_CLOSED), any());
+        ArgumentCaptor<NotificationContext> ctx = ArgumentCaptor.forClass(NotificationContext.class);
+        verify(dispatcher).dispatch(org.mockito.ArgumentMatchers.eq(NotificationType.LOAN_CLOSED), ctx.capture());
+        // A settled borrower is not told "fully repaid" and is promised the closure letter, not an NOC.
+        assertThat(ctx.getValue().model())
+                .containsEntry("closedHow", "closed under your full & final settlement")
+                .containsEntry("closureDocument", "Settlement Closure Letter");
     }
 
     @Test

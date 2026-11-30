@@ -294,13 +294,14 @@ public class NotificationTemplates {
                         + "\n\n— DhanBoost");
 
         inApp(NotificationType.LOAN_CLOSED, "Loan closed",
-                "Your loan is fully repaid and closed. Thank you!");
+                "Your loan is {closedHow}. Thank you!");
+        // SMS wording is the DLT-registered template — it cannot vary for a settlement closure.
         sms(NotificationType.LOAN_CLOSED,
                 "Your loan with DhanBoost is fully repaid and closed. Thank you. Visit "
                         + "https://dhanboost.com/login to borrow again. - DhanBoost");
         email(NotificationType.LOAN_CLOSED, "Your DhanBoost loan is closed",
                 "Hi {name},\n\nYour loan on application #{applicationId} is now closed. Once every payment "
-                        + "on it has been reconciled, we will e-mail your No Objection Certificate (NOC) — "
+                        + "on it has been reconciled, we will e-mail your {closureDocument} — "
                         + "usually two days after closure. You can also download it from Past loans in "
                         + "your DhanBoost account.\n\nThank you for choosing DhanBoost.\n\n— DhanBoost");
 

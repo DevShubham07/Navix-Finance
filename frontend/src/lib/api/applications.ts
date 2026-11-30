@@ -1731,11 +1731,13 @@ export const verificationApi = {
   confirmOfficialEmailOtp: (id: number, otp: string) =>
     bff<StepResult>(`${BORROWER_BASE}/${id}/verify/official-email/otp/confirm`, "POST", { otp }),
 
-  /** Address: either live geolocation (lat/long) or a typed manual address. */
-  address: (
-    id: number,
-    body: { latitude: number; longitude: number } | { manualAddress: string },
-  ) => bff<StepResult>(`${BORROWER_BASE}/${id}/verify/address`, "POST", body),
+  /** Address: live geolocation only (geo tagging is mandatory; the typed fallback is retired). */
+  address: (id: number, body: { latitude: number; longitude: number }) =>
+    bff<StepResult>(`${BORROWER_BASE}/${id}/verify/address`, "POST", body),
+
+  /** Offer journey: the Aadhaar number of a file that has none (a reborrow). Locked once taken. */
+  aadhaarNumber: (id: number, aadhaar: string) =>
+    bff<StepResult>(`${BORROWER_BASE}/${id}/verify/aadhaar-number`, "POST", { aadhaar }),
 
   /** DigiLocker: start the consent flow (returns derived.clientId + derived.url). */
   digilockerInit: (id: number, redirectUrl: string) =>

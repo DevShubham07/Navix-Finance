@@ -1889,6 +1889,60 @@ class ApplicationVerificationServiceTest {
         return app;
     }
 
+    /** A SANCTIONED reborrow (APP) whose customer 7 had an earlier sanctioned file 10 carrying {@code priorAadhaar}. */
+    private CustomerProfile reborrowWithPrior(String priorAadhaar) {
+        LoanApplication app = appWithStatus(APP, ApplicationStatus.SANCTIONED);
+        app.setCustomerId(7L);
+        LoanApplication prior = appWithStatus(10L, ApplicationStatus.CLOSED);
+        prior.setCustomerId(7L);
+        prior.setSanctionedAmountPaise(1_000_000L);
+        when(applicationRepo.findById(APP)).thenReturn(Optional.of(app));
+        lenient().when(applicationRepo.findByCustomerId(7L)).thenReturn(List.of(prior, app));
+        CustomerProfile priorProfile = profile();
+        priorProfile.setApplicationId(10L);
+        priorProfile.setAadhaar(priorAadhaar);
+        lenient().when(profileRepo.findByApplicationIdIn(List.of(10L))).thenReturn(List.of(priorProfile));
+        CustomerProfile current = profile();
+        when(profileRepo.findByApplicationId(APP)).thenReturn(Optional.of(current));
+        return current;
+    }
+
+    @Test
+    void offerAadhaar_matchingThePreviousFile_passesAndIsStored() {
+        CustomerProfile current = reborrowWithPrior("999941057058");
+
+        var result = service.confirmOfferAadhaar(APP, "9999 4105 7058");
+
+        assertThat(result.checkType()).isEqualTo(ApplicationVerificationService.AADHAAR_NUMBER);
+        assertThat(result.status()).isEqualTo("PASS");
+        assertThat(current.getAadhaar()).isEqualTo("999941057058");
+        verify(flow, never()).autoRejectSystem(any(), any(), any(), org.mockito.ArgumentMatchers.anyInt());
+    }
+
+    @Test
+    void offerAadhaar_differingFromThePreviousFile_autoRejectsAsFraud() {
+        reborrowWithPrior("999941057058");
+        String other = "987654321012"; // Verhoeff-valid, different person
+
+        var result = service.confirmOfferAadhaar(APP, other);
+
+        assertThat(result.status()).isEqualTo("FAIL");
+        assertThat(result.derived()).containsEntry("aadhaarMismatch", true)
+                .containsEntry("applicationRejected", true);
+        verify(flow).autoRejectSystem(eq(APP), eq(com.navix.loan.entity.ApplicationRejection.FRAUD_REJECTED),
+                anyString(), eq(ApplicationFlowService.FRAUD_REJECT_BLOCK_DAYS));
+    }
+
+    @Test
+    void offerAadhaar_isLockedOnceANumberIsOnFile() {
+        CustomerProfile current = reborrowWithPrior("999941057058");
+        current.setAadhaar("999941057058");
+
+        assertThatThrownBy(() -> service.confirmOfferAadhaar(APP, "999941057058"))
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("code", "AADHAAR_LOCKED");
+    }
+
     @Test
     void panVerify_aadhaarMismatch_autoRejectsAsFraud() {
         CustomerProfile p = profile();

@@ -11,6 +11,7 @@ import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
 import java.io.ByteArrayOutputStream;
 import java.time.LocalDate;
+import java.util.List;
 import org.springframework.stereotype.Component;
 
 /**
@@ -36,10 +37,12 @@ public class ClosureCertificatePdfRenderer {
 
     /**
      * @param settledAmountPaise the approved settlement figure, or {@code null} for a loan repaid in full
+     * @param payments           the VERIFIED payments; listed under "Payments received" on the
+     *                           Settlement Closure Letter only (the NOC states the total)
      */
     public byte[] render(long loanId, Long applicationId, String borrowerName, long principalPaise,
                          LocalDate disbursedOn, LocalDate closedOn, long totalPaidPaise,
-                         Long settledAmountPaise) {
+                         Long settledAmountPaise, List<LetterPayment> payments) {
         boolean settled = settledAmountPaise != null;
         String name = LetterPdf.nameOrDefault(borrowerName);
         Document doc = new Document(PageSize.A4, 54, 54, 36, 30);
@@ -78,6 +81,9 @@ public class ClosureCertificatePdfRenderer {
             row(kv, "Closed on", date(closedOn));
             row(kv, "Outstanding balance", rs(0));
             doc.add(kv);
+            if (settled) {
+                LetterPdf.payments(doc, payments);
+            }
 
             LetterPdf.signOff(doc);
             doc.close();

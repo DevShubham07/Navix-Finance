@@ -44,6 +44,22 @@ class LoanLetterArchiveTest {
     }
 
     @Test
+    void aClosureLetterWithdrawsTheOppositeOne() {
+        archive.archive(900L, LoanLetterArchive.SETTLEMENT_CLOSURE_LETTER,
+                "DhanBoost-Settlement-Closure-Letter-41.pdf", PDF);
+        verify(documents).deleteByApplicationIdAndDocType(900L, LoanLetterArchive.NOC);
+
+        archive.archive(901L, LoanLetterArchive.NOC, "DhanBoost-NOC-42.pdf", PDF);
+        verify(documents).deleteByApplicationIdAndDocType(901L, LoanLetterArchive.SETTLEMENT_CLOSURE_LETTER);
+    }
+
+    @Test
+    void theSettlementLetterWithdrawsNothing() {
+        archive.archive(900L, LoanLetterArchive.SETTLEMENT_LETTER, "DhanBoost-Settlement-Letter-41.pdf", PDF);
+        verify(documents, never()).deleteByApplicationIdAndDocType(any(), any());
+    }
+
+    @Test
     void aRegenerationRefreshesTheExistingRowInsteadOfAddingAnother() {
         ApplicationDocument existing = new ApplicationDocument();
         existing.setId(5L);

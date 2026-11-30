@@ -31,16 +31,4 @@ describe("borrower flow presentation rules", () => {
     }) => number | null)({ sanctionedAmountPaise: null, eligibleLimitPaise: 1_250_000 }))
       .toBeNull();
   });
-
-  it("reveals manual address only when geo resolution did not produce an address", async () => {
-    const mod = await subject() as Record<string, unknown>;
-    expect(typeof mod.needsManualAddressFallback).toBe("function");
-    const fn = mod.needsManualAddressFallback as (result: {
-      status: string;
-      derived?: Record<string, unknown>;
-    }) => boolean;
-    expect(fn({ status: "PASS", derived: { address: "Delhi, India" } })).toBe(false);
-    expect(fn({ status: "REVIEW", derived: { providerError: true } })).toBe(true);
-    expect(fn({ status: "REVIEW", derived: {} })).toBe(true);
-  });
 });

@@ -22,6 +22,7 @@ const INTAKE: Array<[string, string]> = [
 const OFFER: Array<[string, string]> = [
   ["OFFER_AMOUNT", "Amount"],
   ["OFFER_REPAYMENT_DATE", "Repayment date"],
+  ["OFFER_AADHAAR", "Aadhaar number"],
   ["OFFER_DIGILOCKER", "DigiLocker"],
   ["OFFER_REFERENCES", "References"],
   ["OFFER_SUMMARY", "Summary"],

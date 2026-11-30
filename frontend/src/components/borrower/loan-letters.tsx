@@ -58,9 +58,9 @@ function LetterButton({ label, fetch }: { label: string; fetch: () => Promise<Do
     try {
       openDocument(await fetch(), true);
     } catch (e) {
-      // NOC_NOT_READY carries a borrower-readable reason ("a payment is still being verified…").
+      // NOC_NOT_READY / SETTLEMENT_NEEDS_REVIEW carry a borrower-readable reason.
       setError(
-        e instanceof ApplicationApiError && e.code === "NOC_NOT_READY"
+        e instanceof ApplicationApiError && (e.code === "NOC_NOT_READY" || e.code === "SETTLEMENT_NEEDS_REVIEW")
           ? e.message
           : "Could not download the letter. Please try again.",
       );

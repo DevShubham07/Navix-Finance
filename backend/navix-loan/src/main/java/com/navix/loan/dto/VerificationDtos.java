@@ -19,8 +19,8 @@ public final class VerificationDtos {
     public record EmailVerifyRequest(@NotBlank String officialEmail) {
     }
 
-    /** Geo coordinates (preferred) or a typed address fallback when geolocation is denied. */
-    public record AddressVerifyRequest(Double latitude, Double longitude, String manualAddress) {
+    /** Geo coordinates — mandatory; the typed-address fallback is retired. */
+    public record AddressVerifyRequest(Double latitude, Double longitude) {
     }
 
     public record DigilockerInitRequest(@NotBlank @jakarta.validation.constraints.Size(max = 2048) String redirectUrl) {

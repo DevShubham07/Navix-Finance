@@ -270,15 +270,21 @@ closed by settlement — the **Settlement Closure Letter** (`GET /api/loan/{id}/
 Downloadable on the borrower dashboard + Past loans and the staff Customer 360 loan card (+ Settlements
 page rows). The NOC download is refused (`NOC_NOT_READY`) while `NocService.holdReason` finds anything
 unreconciled: a `PENDING_VERIFICATION` payment, an open PayU order or unresolved PayU review row, a
-NACH debit in flight / `FAILED_TECHNICAL`, a pending collections payment, or a balance above 0.
+NACH debit in flight / `FAILED_TECHNICAL`, a pending collections payment, a balance above 0, or
+an approved settlement below what was actually paid (`SETTLEMENT_NEEDS_REVIEW` — the settlement
+letter download refuses the same).
 **Auto-NOC:** closing stamps `loan.noc_due_on` = max(closedOn, today) + 2; `NocDispatchScheduler`
 (11:00 IST, flag `noc-auto-send`) e-mails it (`LOAN_NOC_ISSUED`, IN_APP + EMAIL, PDF attached) once the
 checks pass, retrying daily and recording `noc_hold_reason`; `noc_sent_at` is set once, by a guarded
 UPDATE. The LOAN_CLOSED e-mail no longer attaches it. Loans closed before V106 have no `noc_due_on`
 and are never auto-sent. **Every generation is filed in the application's documents**
 (`LoanLetterArchive`, doc types `SETTLEMENT_LETTER` / `NOC` / `SETTLEMENT_CLOSURE_LETTER`, S3 +
-the newest row refreshed in place). Loans closed before V106: ADMIN → Settings → "Closure letters for
-past loans" files their NOC in batches (`/api/admin/loans/closure-letters[/backfill]`, sends nothing,
+the newest row refreshed in place; filing the NOC withdraws a `SETTLEMENT_CLOSURE_LETTER` row and vice
+versa — one closure document per loan). Both settlement letters list "Payments received" (date, mode,
+reference, amount — `RepaymentService.verifiedPaymentLines`); the NOC states the total only. The
+LOAN_CLOSED in-app/e-mail copy follows the action (`SETTLED` → Settlement Closure Letter, never "NOC");
+the SMS/WhatsApp wording is template-locked. Loans closed before V106: ADMIN → Settings → "Closure letters for
+past loans" files their NOC / Settlement Closure Letter + Settlement Letter in batches (`/api/admin/loans/closure-letters[/backfill]`, sends nothing,
 skips loans with unreconciled payments).
 
 **What was sent (V107).** Every e-mail attachment is copied, before the send, to
@@ -300,8 +306,10 @@ mandate, then re-invite). Not built: UPI AutoPay, mandate amendment, settlement 
 
 **Reborrow.** `ApplicationFlowService.reborrow` mints a **new** application for a borrower with a
 **CLOSED** loan (else `NO_PRIOR_LOAN`), reusing the saved profile — salary day, KYC, sanction
-ceiling, DigiLocker/selfie/address evidence, references, disbursal account. Never carried: the
-eSign. Standing (`isDisqualifiedByHistory`: repaid > 5 days late or never fully repaid) is the
+ceiling, DigiLocker evidence, references, disbursal account. Never carried: the
+eSign, the **selfie** and the **geo address** (retaken on every reborrow), and the Aadhaar number — the
+reborrow's offer journey asks for it (`OFFER_AADHAAR`, `/loan/aadhaar`) and compares it with the earlier
+sanctioned file (mismatch → `FRAUD_REJECTED` under `bre-aadhaar-mismatch-reject`). Standing (`isDisqualifiedByHistory`: repaid > 5 days late or never fully repaid) is the
 **only** gate — disqualified → auto-reject (`PAST_DELINQUENCY`, no time box, bypassed only by an
 ADMIN one-use **reapply allowance**); clean → `PRE_APPROVED` → `SANCTIONED` via
 `carryOverForReapply`. The best unlocked **repay-now discount** offer is pinned on the new file.
@@ -345,10 +353,10 @@ Seam: `frontend/src/lib/api/live-journey.ts`. The borrower can only call borrowe
      full number; the borrower sees only "rejected".
 4. **Credit** — `KYC_PENDING` → Credit Head assigns → the Executive's decision is final (§5).
 5. **Phase-3 offer journey (`/loan/*`, `SANCTIONED`)** — `amount` (≤ sanctioned ceiling) →
-   `repayment-date` (preselected, locked) → `digilocker` (manual Aadhaar upload fallback; 5 consent
+   `repayment-date` (preselected, locked) → `aadhaar` (only when the file has no number — a reborrow) → `digilocker` (manual Aadhaar upload fallback; 5 consent
    sessions/24 h) → `references` (two; OTP-confirmed when `reference-otp` is on) → `summary` →
    `selfie` (Digitap Face Liveness v4, Signzy liveness fallback; never blocks) → `address` (geolocation
-   reverse-geocode + typed fallback) → `sanction-letter` (KFS PDF + Aadhaar eSign redirect, drawn
+   reverse-geocode, **mandatory** — no typed fallback; `LOCATION_REQUIRED` without coordinates) → `sanction-letter` (KFS PDF + Aadhaar eSign redirect, drawn
    signature fallback) → `sanctioned` 🎉 → `disbursal-account` (confirm the salary account or enter a
    new one — either way a ₹1 penny drop runs unless this account was already verified on the file;
    3 fails, provider errors included, = 12 h lock; cancelled-cheque/passbook fallback) → `mandate` (Digio, only when

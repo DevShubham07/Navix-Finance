@@ -77,6 +77,8 @@ public class JourneyService {
     public enum OfferStep {
         OFFER_AMOUNT("amount"),
         OFFER_REPAYMENT_DATE("repayment-date"),
+        /** The Aadhaar number, for a file that has none (every reborrow); proven by the profile. */
+        OFFER_AADHAAR("aadhaar"),
         OFFER_DIGILOCKER("digilocker"),
         OFFER_REFERENCES("references"),
         OFFER_SUMMARY("summary"),
@@ -158,8 +160,8 @@ public class JourneyService {
 
     /**
      * The offer steps this application actually has. A first-time borrower walks all eleven; a
-     * re-apply skips the four whose evidence {@code ApplicationFlowService.carryOverForReapply}
-     * brought forward — DigiLocker, references, selfie and address (revamp.md decision 45).
+     * re-apply skips the two whose evidence {@code ApplicationFlowService.carryOverForReapply}
+     * brought forward — DigiLocker and references — and walks OFFER_AADHAAR (its profile has no number).
      *
      * <p>Keyed on {@code reappliedFrom}, not merely on "does a check row exist", so the list is
      * <b>stable for the whole journey</b>: a first-time borrower who has just passed DigiLocker must
@@ -177,16 +179,20 @@ public class JourneyService {
         if (!accountAggregator.offerApplicable(app.getId())) {
             all = all.stream().filter(s -> s != OfferStep.OFFER_ACCOUNT_AGGREGATOR).toList();
         }
+        Set<String> checks = attemptedChecks(app.getId());
+        // Stable for the whole journey: listed while the number is missing, and still listed once the
+        // step has stamped its AADHAAR_NUMBER row. A first-time borrower (number from intake) never sees it.
+        if (!aadhaarPending(app.getId()) && !checks.contains(ApplicationVerificationService.AADHAAR_NUMBER)) {
+            all = all.stream().filter(s -> s != OfferStep.OFFER_AADHAAR).toList();
+        }
         if (app.getReappliedFrom() == null) {
             return all;
         }
-        Set<String> checks = attemptedChecks(app.getId());
+        // Selfie and address are never carried (CARRIED_CHECKS), so a re-apply always walks them.
         boolean hasReferences = referenceRepository.findByApplicationIdOrderBySlotAsc(app.getId()).size() >= 2;
         return all.stream().filter(s -> switch (s) {
             case OFFER_DIGILOCKER -> !checks.contains(ApplicationVerificationService.AADHAAR);
             case OFFER_REFERENCES -> !hasReferences;
-            case OFFER_SELFIE -> !checks.contains(ApplicationVerificationService.SELFIE);
-            case OFFER_ADDRESS -> !checks.contains(ApplicationVerificationService.ADDRESS);
             default -> true;
         }).toList();
     }
@@ -327,7 +333,8 @@ public class JourneyService {
         OfferStep derived = deriveOffer(app);
         // Proven by documents, like the intake card screens: a pointer already on the sanction letter
         // (left there before this step existed) must not carry the borrower past it.
-        if (derived == OfferStep.OFFER_HOME_PHOTOS || derived == OfferStep.OFFER_ACCOUNT_AGGREGATOR) {
+        if (derived == OfferStep.OFFER_HOME_PHOTOS || derived == OfferStep.OFFER_ACCOUNT_AGGREGATOR
+                || derived == OfferStep.OFFER_AADHAAR) {
             return derived;
         }
         OfferStep resolved = parseOffer(app.getJourneyStep())
@@ -366,6 +373,9 @@ public class JourneyService {
     private OfferStep deriveOffer(LoanApplication app) {
         if (app.getAmountRequested() == null) {
             return OfferStep.OFFER_AMOUNT;
+        }
+        if (aadhaarPending(app.getId())) {
+            return OfferStep.OFFER_AADHAAR;
         }
         Set<String> checks = attemptedChecks(app.getId());
         if (!checks.contains(ApplicationVerificationService.AADHAAR)) {
@@ -413,6 +423,12 @@ public class JourneyService {
                 .filter(v -> v.getReopenedAt() == null)
                 .map(ApplicationVerification::getCheckType)
                 .collect(Collectors.toSet());
+    }
+
+    /** No Aadhaar number on this file's profile — a reborrow, whose profile copy leaves it behind. */
+    private boolean aadhaarPending(Long appId) {
+        // No profile at all = nothing to attach a number to; never strand the borrower on the step.
+        return profileRepository.findByApplicationId(appId).map(p -> blank(p.getAadhaar())).orElse(false);
     }
 
     private boolean homePhotosComplete(Long appId) {

@@ -155,6 +155,17 @@ class TemplateRendererTest {
     }
 
     @Test
+    void loanClosedCopyNamesTheSettlementDocumentForASettledLoan() {
+        Map<String, Object> settled = Map.of("name", "Asha", "applicationId", 42L,
+                "closedHow", "closed under your full & final settlement",
+                "closureDocument", "Settlement Closure Letter");
+        assertThat(renderer.render(NotificationType.LOAN_CLOSED, NotificationChannel.EMAIL, settled).body())
+                .contains("Settlement Closure Letter").doesNotContain("NOC");
+        assertThat(renderer.render(NotificationType.LOAN_CLOSED, NotificationChannel.IN_APP, settled).body())
+                .isEqualTo("Your loan is closed under your full & final settlement. Thank you!");
+    }
+
+    @Test
     void creditRejectedEmailOpensWithTheSoftenedPhrasing() {
         RenderedMessage m = renderer.render(NotificationType.CREDIT_REJECTED, NotificationChannel.EMAIL,
                 Map.of("name", "Asha", "applicationId", 42L));

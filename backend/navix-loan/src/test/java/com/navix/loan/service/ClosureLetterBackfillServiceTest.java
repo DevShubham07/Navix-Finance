@@ -31,6 +31,8 @@ class ClosureLetterBackfillServiceTest {
     @Mock private ApplicationDocumentRepository documentRepository;
     @Mock private NocService nocService;
     @Mock private LoanDirectory loanDirectory;
+    @Mock private RepaymentService repaymentService;
+    @Mock private SettlementLetterService settlementLetterService;
     @InjectMocks private ClosureLetterBackfillService service;
 
     private static Loan loan(long id) {
@@ -76,6 +78,44 @@ class ClosureLetterBackfillServiceTest {
         assertThat(batch.nextAfterLoanId()).isNull(); // a short page is the last one
         verify(loanDirectory).closureCertificate(1L);
         verify(loanDirectory, never()).closureCertificate(3L);
+    }
+
+    @Test
+    void aSettledLoanAlsoGetsItsSettlementLetter() {
+        Loan settled = loan(5L);
+        when(loanRepository.findByStatusAndIdGreaterThanOrderByIdAsc(eq(LoanStatus.CLOSED), eq(0L), any()))
+                .thenReturn(List.of(settled));
+        withApp(5L, 105L);
+        when(repaymentService.approvedSettlementAmount(5L)).thenReturn(Optional.of(3_050_000L));
+        // Closure letter already filed; the settlement letter is missing until rendered.
+        when(documentRepository.existsByApplicationIdAndDocTypeIn(105L,
+                List.of(LoanLetterArchive.NOC, LoanLetterArchive.SETTLEMENT_CLOSURE_LETTER))).thenReturn(true);
+        when(documentRepository.existsByApplicationIdAndDocTypeIn(105L, List.of(LoanLetterArchive.SETTLEMENT_LETTER)))
+                .thenReturn(false, true);
+        when(nocService.holdReason(settled)).thenReturn(Optional.empty());
+
+        var batch = service.run(0L, 200);
+
+        assertThat(batch.filed()).isEqualTo(1);
+        verify(settlementLetterService).render(settled);
+        verify(loanDirectory, never()).closureCertificate(5L);
+    }
+
+    @Test
+    void aSettlementNeedingReviewIsHeldNotFiled() {
+        Loan mismatch = loan(6L);
+        when(loanRepository.findByStatusAndIdGreaterThanOrderByIdAsc(eq(LoanStatus.CLOSED), eq(0L), any()))
+                .thenReturn(List.of(mismatch));
+        withApp(6L, 106L);
+        when(repaymentService.approvedSettlementAmount(6L)).thenReturn(Optional.of(200_000L));
+        when(documentRepository.existsByApplicationIdAndDocTypeIn(eq(106L), any())).thenReturn(false);
+        when(nocService.holdReason(mismatch)).thenReturn(Optional.of(NocService.HoldReason.SETTLEMENT_NEEDS_REVIEW));
+
+        var batch = service.run(0L, 200);
+
+        assertThat(batch.heldByReason()).containsEntry("SETTLEMENT_NEEDS_REVIEW", 1);
+        verify(loanDirectory, never()).closureCertificate(6L);
+        verify(settlementLetterService, never()).render(any());
     }
 
     @Test

@@ -19,6 +19,7 @@ import java.math.RoundingMode;
 import java.text.NumberFormat;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -96,6 +97,36 @@ final class LetterPdf {
     static void row(PdfPTable t, String label, String value) {
         t.addCell(kvCell(new Phrase(label, LABEL)));
         t.addCell(kvCell(new Phrase(value, VALUE)));
+    }
+
+    /**
+     * "Payments received": one row per verified payment (date, mode, reference, amount) and a total.
+     * Adds nothing when there are none.
+     */
+    static void payments(Document doc, List<LetterPayment> payments) throws DocumentException {
+        if (payments == null || payments.isEmpty()) {
+            return;
+        }
+        doc.add(spaced(new Paragraph("Payments received", SIGN), 12, 6));
+        PdfPTable t = new PdfPTable(4);
+        t.setWidthPercentage(100);
+        t.setWidths(new float[] {1f, 1.1f, 1.7f, 1f});
+        for (String h : new String[] {"Date", "Mode", "Reference", "Amount"}) {
+            t.addCell(kvCell(new Phrase(h, LABEL)));
+        }
+        long total = 0L;
+        for (LetterPayment p : payments) {
+            t.addCell(kvCell(new Phrase(date(p.paidOn()), VALUE)));
+            t.addCell(kvCell(new Phrase(p.mode() == null ? "—" : p.mode(), VALUE)));
+            t.addCell(kvCell(new Phrase(p.reference() == null || p.reference().isBlank() ? "—" : p.reference(), VALUE)));
+            t.addCell(kvCell(new Phrase(rs(p.amountPaise()), VALUE)));
+            total += p.amountPaise();
+        }
+        PdfPCell label = kvCell(new Phrase("Total received", LABEL));
+        label.setColspan(3);
+        t.addCell(label);
+        t.addCell(kvCell(new Phrase(rs(total), VALUE)));
+        doc.add(t);
     }
 
     /** Signatory block, the computer-generated note, then the platform/lender footer. */

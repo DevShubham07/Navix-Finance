@@ -112,7 +112,8 @@ public class ApplicationFlowService {
 
     /**
      * The checks a re-apply carries forward (V47). These verify the <em>person</em> — their Aadhaar
-     * identity, their face, where they live — so they hold across advances. Everything else is
+     * identity — so they hold across advances. The selfie and the geo-tagged address are NOT carried
+     * (product decision, Nov 2026): every reborrow takes a fresh selfie and a fresh location. Everything else is
      * per-advance and re-run: notably {@code ESIGN}, which is consent to one specific Key Fact
      * Statement, and {@code PENNY_DROP}, which only fires if the destination account changes.
      *
@@ -125,8 +126,6 @@ public class ApplicationFlowService {
      */
     private static final Set<String> CARRIED_CHECKS = Set.of(
             ApplicationVerificationService.AADHAAR,
-            ApplicationVerificationService.SELFIE,
-            ApplicationVerificationService.ADDRESS,
             ApplicationVerificationService.EMPLOYMENT,
             // Account Aggregator consent is the person's, so a reborrow reuses it (staff can keep pulling).
             AccountAggregatorService.BANK_AA);
@@ -243,7 +242,7 @@ public class ApplicationFlowService {
      * </ul>
      *
      * <p>What carries over on the clean path ({@link #carryOverForReapply}): the KYC profile, the
-     * sanctioned ceiling, the salary day, the DigiLocker/selfie/address evidence, the two references
+     * sanctioned ceiling, the salary day, the DigiLocker evidence, the two references
      * and the disbursal account — so the shortened journey has something to skip <em>to</em>, and a
      * penny drop only fires if the borrower now types a different account. The repayment date is
      * <b>recomputed</b> from the carried salary day; carrying the old one forward would sanction a
@@ -288,6 +287,8 @@ public class ApplicationFlowService {
         // disbursement review and the staff detail surfaces (no onboarding wizard runs on this path).
         copyProfileForReborrow(prior, app.getId());
         copyCreditBriefDocument(prior.getApplicationId(), app.getId());
+        // The DigiLocker face crop: the reborrow retakes the selfie, and the liveness face-match needs it.
+        copyDocument(prior.getApplicationId(), app.getId(), ApplicationVerificationService.AADHAAR_PHOTO);
 
         // Action is "REBORROW" for both forks — the notification listener (NotificationEventListener
         // .mapAction) keys on the action + toStatus to pick the right template.
@@ -301,7 +302,7 @@ public class ApplicationFlowService {
                 discountOffers.pin(app);
                 LoanApplication allowedSource = latestSanctionedApplication(customerId).orElse(null);
                 if (allowedSource != null) {
-                    // The same person-level evidence a clean reborrow carries (identity, selfie, address,
+                    // The same person-level evidence a clean reborrow carries (identity, employment, AA,
                     // references), so the reviewer sees it. No sanction is carried.
                     copyCarriedVerifications(allowedSource.getId(), app.getId());
                     copyReferences(allowedSource, app);
@@ -446,15 +447,20 @@ public class ApplicationFlowService {
      * card, and nothing {@code ensureBrief} could rebuild from.
      */
     public void copyCreditBriefDocument(Long sourceAppId, Long newAppId) {
+        copyDocument(sourceAppId, newAppId, CreditBriefService.DOC_TYPE);
+    }
+
+    /** One document row carried onto a new application, pointing at the same S3 object; no-op if it has one. */
+    private void copyDocument(Long sourceAppId, Long newAppId, String docType) {
         if (sourceAppId == null) {
             return;
         }
         if (documentRepository.findFirstByApplicationIdAndDocTypeOrderByIdDesc(
-                newAppId, CreditBriefService.DOC_TYPE).isPresent()) {
+                newAppId, docType).isPresent()) {
             return;
         }
         documentRepository.findFirstByApplicationIdAndDocTypeOrderByIdDesc(
-                sourceAppId, CreditBriefService.DOC_TYPE).ifPresent(src -> {
+                sourceAppId, docType).ifPresent(src -> {
             ApplicationDocument copy = new ApplicationDocument();
             copy.setApplicationId(newAppId);
             copy.setDocType(src.getDocType());
