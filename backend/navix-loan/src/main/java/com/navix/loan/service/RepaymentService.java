@@ -467,7 +467,7 @@ public class RepaymentService {
         // A settlement closure says so in the audit trail: the borrower did not pay the full formula balance.
         var settlement = settlementDirectory.approvedSettlementAmount(loanId);
         if (settlement.isPresent()) {
-            applicationFlowService.closeForLoan(loanId, "Closed by approved settlement of "
+            applicationFlowService.closeForLoanBySettlement(loanId, "Closed by approved settlement of "
                     + java.text.NumberFormat.getCurrencyInstance(java.util.Locale.of("en", "IN"))
                             .format(settlement.get() / 100.0)
                     + " (full & final)");

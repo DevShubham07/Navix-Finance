@@ -209,6 +209,15 @@ class NotificationEventListenerTest {
     }
 
     @Test
+    void settlementClosureAlsoSendsLoanClosed() {
+        // SETTLED must not fall through to "no notification": the closing payment's own
+        // REPAYMENT_VERIFIED is suppressed when it closes the loan.
+        listener.onApplicationTransitioned(transition("SETTLED", "CLOSED"));
+
+        verify(dispatcher).dispatch(org.mockito.ArgumentMatchers.eq(NotificationType.LOAN_CLOSED), any());
+    }
+
+    @Test
     void nocIssuedAttachesTheNoc() {
         when(loanDirectory.closureCertificate(2L)).thenReturn(java.util.Optional.of(new byte[] {1, 2, 3}));
         listener.onLoanNocIssued(new com.navix.common.notification.event.LoanNocIssuedEvent(

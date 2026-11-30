@@ -950,6 +950,26 @@ class ApplicationFlowServiceTest {
         flow.closeForLoan(99L);
 
         assertThat(app.getStatus()).isEqualTo(ApplicationStatus.CLOSED);
+        assertThat(events).last().satisfies(e -> {
+            assertThat(e.getAction()).isEqualTo("REPAID");
+            assertThat(e.getNotes()).isEqualTo("Loan fully repaid");
+        });
+    }
+
+    @Test
+    void closeForLoanBySettlementLogsSettledNotRepaid() {
+        LoanApplication app = appAt(ApplicationStatus.OVERDUE);
+        when(applicationRepository.findByLoanId(99L)).thenReturn(Optional.of(app));
+        actor("ch1", "COLLECTION_HEAD");
+
+        flow.closeForLoanBySettlement(99L, "Closed by approved settlement of ₹7,000.00 (full & final)");
+
+        assertThat(app.getStatus()).isEqualTo(ApplicationStatus.CLOSED);
+        assertThat(events).last().satisfies(e -> {
+            assertThat(e.getAction()).isEqualTo("SETTLED");
+            assertThat(e.getToStatus()).isEqualTo(ApplicationStatus.CLOSED);
+            assertThat(e.getNotes()).isEqualTo("Closed by approved settlement of ₹7,000.00 (full & final)");
+        });
     }
 
     @Test
