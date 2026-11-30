@@ -1,4 +1,4 @@
--- V106 — Recovery Head / Recovery Executive, and the Collection → Recovery handoff.
+-- V108 — Recovery Head / Recovery Executive, and the Collection → Recovery handoff.
 --
 -- An overdue loan is worked in two stages, decided LIVE from days past due (never stored, like
 -- the DPD bucket itself — see CollectionStage):
