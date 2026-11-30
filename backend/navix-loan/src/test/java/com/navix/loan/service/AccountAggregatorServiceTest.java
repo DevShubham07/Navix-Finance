@@ -179,6 +179,24 @@ class AccountAggregatorServiceTest {
     }
 
     @Test
+    void finalErrorCodeFailsTheAttemptAndTheBorrowerCanRetry() {
+        service.init(APP, RETURN);
+        when(port.statusCheck("777", null)).thenReturn(new AccountAggregatorPort.Status("AAFIDataStatusError", "da2"));
+
+        AccountAggregatorService.AaView v = service.status(APP);
+        assertThat(v.status()).isEqualTo("FAIL");
+        assertThat(v.completed()).isFalse();
+        assertThat(service.intakeSatisfied(APP)).isFalse();
+        // a FAIL row is not polled again
+        service.status(APP);
+        verify(port, org.mockito.Mockito.times(1)).statusCheck(anyString(), isNull());
+        // retry issues a fresh link and reopens the attempt
+        service.init(APP, RETURN);
+        assertThat(view().status()).isEqualTo("PENDING");
+        assertThat(view().attempts()).isEqualTo(2);
+    }
+
+    @Test
     void statementFallbackNeedsMaxAttemptsAndAStatement() {
         service.init(APP, RETURN);
         assertThatThrownBy(() -> service.statementFallback(APP))

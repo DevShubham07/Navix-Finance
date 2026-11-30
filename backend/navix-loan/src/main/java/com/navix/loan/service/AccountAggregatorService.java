@@ -41,7 +41,8 @@ import org.springframework.stereotype.Service;
  * Digitap Account Aggregator (bank-data consent), behind the {@code bre-aa-enabled} flag (default OFF).
  *
  * <p>State is one {@code application_verification} row, check type {@link #BANK_AA}: PENDING while a
- * consent link is open, PASS once the report is retrieved, REVIEW (provider MANUAL_STATEMENT) when the
+ * consent link is open, PASS once the report is retrieved, FAIL when Digitap answers a final *Error code
+ * (the borrower may retry while attempts last), REVIEW (provider MANUAL_STATEMENT) when the
  * borrower used the statement fallback. {@code derived} holds {requestId, mainTxnId, attempts, phase,
  * templates, consentEnd, summary, pulls[], lastPolledAt, lastCode}; every write copies it forward.
  * Reports are stored as {@code AA_REPORT} documents. Deliberately not {@code @Transactional}: provider
@@ -65,6 +66,7 @@ public class AccountAggregatorService {
     private static final String PASS = ApplicationVerificationService.PASS;
     private static final String REVIEW = ApplicationVerificationService.REVIEW;
     private static final String PENDING = ApplicationVerificationService.PENDING;
+    private static final String FAIL = ApplicationVerificationService.FAIL;
     private static final Duration POLL_GAP = Duration.ofSeconds(10);
     /** A pull still open after this long is given up on so it cannot block new pulls forever. */
     private static final Duration PULL_TIMEOUT = Duration.ofHours(1);
@@ -283,6 +285,7 @@ public class AccountAggregatorService {
         ProviderCallContext.setApplicationId(appId);
         ProviderCallContext.setCheckType(BANK_AA);
         String status = v.getStatus();
+        String message = v.getMessage();
         try {
             String requestId = text(d.get("requestId"));
             if (mainOpen) {
@@ -294,6 +297,11 @@ public class AccountAggregatorService {
                     d.put("mainTxnId", st.txnId());
                     d.put("summary", summarise(report, st.txnId()));
                     status = PASS;
+                } else if (isFailureCode(st.code())) {
+                    // Final (e.g. AAFIDataStatusError: the bank never sent the data). End the attempt so the
+                    // borrower can retry or fall back instead of waiting on a spinner (seen live 2026-11-30).
+                    status = FAIL;
+                    message = "Account Aggregator attempt failed: " + st.code();
                 }
             }
             if (pullOpen) {
@@ -309,7 +317,12 @@ public class AccountAggregatorService {
             log.warn("AA poll failed application={} {}", appId, providerFailure.toString());
             d.put("lastCode", "POLL_FAILED");
         }
-        return save(appId, v, status, v.getProvider(), d, v.getMessage());
+        return save(appId, v, status, v.getProvider(), d, message);
+    }
+
+    /** Digitap failure codes (AAFIRequestError, AAFIDataStatusError, AAConsent*Error…) are final. */
+    static boolean isFailureCode(String code) {
+        return code != null && code.endsWith("Error");
     }
 
     private void advancePull(Long appId, String requestId, Map<String, Object> pull) {
@@ -319,9 +332,8 @@ public class AccountAggregatorService {
         if ("ReportGenerated".equals(st.code())) {
             pull.put("documentId", storeReport(appId, txnId, aa.retrieveReport(txnId)));
             pull.put("status", "REPORT_READY");
-        } else if (st.code() != null && st.code().endsWith("Error")) {
-            // Digitap failure codes (AAFIRequestError, AAFIDataStatusError, AAConsent*Error…) are final:
-            // free the slot so staff can pull again instead of waiting out the timeout.
+        } else if (isFailureCode(st.code())) {
+            // Free the slot so staff can pull again instead of waiting out the timeout.
             pull.put("status", "FAILED");
         } else if (Duration.between(Instant.parse(String.valueOf(pull.get("at"))), Instant.now())
                 .compareTo(PULL_TIMEOUT) > 0) {

@@ -66,7 +66,7 @@ export function AccountAggregatorStep({
         stop();
         setPolling(false);
         setTimeout(() => done.current(), 600);
-      } else if (n >= POLL_LIMIT) {
+      } else if (v.status === "FAIL" || n >= POLL_LIMIT) {
         stop();
         setPolling(false);
       }
@@ -82,7 +82,8 @@ export function AccountAggregatorStep({
     setError(undefined);
     try {
       const base = `${window.location.origin}/${mode === "intake" ? "signup" : "loan"}/account-aggregator`;
-      const { url } = await verificationApi.aaInit(appId, `${base}?returned=1`);
+      // The backend appends returned=1&transID=%s&reqID=%s itself.
+      const { url } = await verificationApi.aaInit(appId, base);
       window.location.assign(url);
     } catch (err) {
       setError(formatApiError(err, "Could not start the bank connection — please try again."));
@@ -162,6 +163,11 @@ export function AccountAggregatorStep({
         )
       ) : (
         <>
+          {view?.status === "FAIL" ? (
+            <p className="mt-4 text-sm text-ink">
+              Your bank could not share your statement this time. Please try connecting again.
+            </p>
+          ) : null}
           <button type="button" className="btn btn-primary mt-4" disabled={busy || appId == null || !view} onClick={() => void connect()}>
             {busy ? "Opening…" : "Connect bank account"}
           </button>

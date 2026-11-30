@@ -286,7 +286,7 @@ public final class BreRuleCatalog {
                 "Included in the consent request when on.",
                 months(T_AA_CT035_MONTHS, "Consent months", 12, 96)));
         r.add(aa(AA_MULTI, false, "Multi-AA",
-                "Lets the borrower pick any Account Aggregator (currently refused by Digitap).",
+                "Lets Digitap route the consent to any Account Aggregator (multi_aa = 1; enabled on our account 2026-11-30).",
                 "When off, the consent is requested through Anumati only."));
         RULES = List.copyOf(r);
     }
