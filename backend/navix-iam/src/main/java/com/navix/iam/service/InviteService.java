@@ -54,7 +54,7 @@ public class InviteService {
                 .sorted((a, b) -> Long.compare(
                         b.getId() == null ? 0 : b.getId(),
                         a.getId() == null ? 0 : a.getId()))
-                .map(InviteResponse::of)
+                .map(i -> agency ? withoutToken(i) : InviteResponse.of(i))
                 .toList();
     }
 
@@ -68,8 +68,9 @@ public class InviteService {
             if (request.role() != StaffRole.RECOVERY_EXECUTIVE) {
                 throw new BusinessException("FORBIDDEN_ROLE", "A Recovery Head can only invite Recovery Executives");
             }
-            staffUserRepository.findByEmail(request.email())
-                    .filter(s -> s.getRole() != StaffRole.RECOVERY_EXECUTIVE)
+            // Any existing account, any case: re-enabling an executive is done on the team page, never by
+            // an invite (accepting one rewrites the account's role and password).
+            staffUserRepository.findFirstByEmailIgnoreCase(request.email().trim())
                     .ifPresent(s -> {
                         throw new BusinessException("EMAIL_TAKEN", "A staff account with this email already exists");
                     });
@@ -83,7 +84,14 @@ public class InviteService {
         // Carries the one-time accept token so STAFF_INVITED's email can include the activation link.
         eventPublisher.publishEvent(new StaffAccountEvent(null, invite.getEmail(), null,
                 invite.getRole().name(), StaffAccountEvent.ChangeType.INVITED, invite.getToken(), Instant.now()));
-        return InviteResponse.of(saved);
+        // The one-time token is the invitee's credential: it goes to them by e-mail only. The external
+        // agency never sees it, so a Recovery Head cannot accept an invite in someone else's name.
+        return isRecoveryHead() ? withoutToken(saved) : InviteResponse.of(saved);
+    }
+
+    private static InviteResponse withoutToken(StaffInvite invite) {
+        InviteResponse r = InviteResponse.of(invite);
+        return new InviteResponse(r.id(), r.email(), r.role(), null, r.expiresAt());
     }
 
     /**
@@ -117,6 +125,15 @@ public class InviteService {
             throw new BusinessException("INVITE_EXPIRED", "Invite token has expired");
         }
 
+        // A Recovery Executive invite (the external agency's) may only ever CREATE an account: if the
+        // address already belongs to any staff account — whatever its role or letter case — accepting it
+        // would rewrite that account's role and password, so it is refused (checked again here, at accept
+        // time, because the account may have been created after the invite was issued).
+        if (invite.getRole() == StaffRole.RECOVERY_EXECUTIVE
+                && staffUserRepository.findFirstByEmailIgnoreCase(invite.getEmail().trim()).isPresent()) {
+            throw new BusinessException("INVITE_EMAIL_TAKEN",
+                    "A staff account with this email already exists; ask an administrator");
+        }
         StaffUser staff = staffUserRepository.findByEmail(invite.getEmail())
                 .orElseGet(StaffUser::new);
         staff.setEmail(invite.getEmail());

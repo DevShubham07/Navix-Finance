@@ -45,7 +45,8 @@ public class StaffService {
         requireStaffManager();
         requireManageableRole(request.role());
         String email = request.email().trim();
-        if (staffUserRepository.findByEmail(email).isPresent()) {
+        if (staffUserRepository.findByEmail(email).isPresent()
+                || (isRecoveryHead() && staffUserRepository.findFirstByEmailIgnoreCase(email).isPresent())) {
             throw new BusinessException("EMAIL_TAKEN", "A staff account with this email already exists");
         }
         StaffUser staff = new StaffUser();

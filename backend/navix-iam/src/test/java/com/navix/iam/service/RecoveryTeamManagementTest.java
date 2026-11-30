@@ -115,10 +115,36 @@ class RecoveryTeamManagementTest {
     void invitesOnlyRecoveryExecutivesAndNeverOntoAnInternalAccount() {
         assertThatThrownBy(() -> inviteService.createInvite(new CreateInviteRequest("a@b.test", StaffRole.ACCOUNTANT)))
                 .isInstanceOf(BusinessException.class).extracting("code").isEqualTo("FORBIDDEN_ROLE");
-        when(staffUserRepository.findByEmail("admin@navix.test")).thenReturn(Optional.of(user(1, StaffRole.ADMIN)));
+        when(staffUserRepository.findFirstByEmailIgnoreCase("admin@navix.test")).thenReturn(Optional.of(user(1, StaffRole.ADMIN)));
         assertThatThrownBy(() -> inviteService.createInvite(new CreateInviteRequest("admin@navix.test", StaffRole.RECOVERY_EXECUTIVE)))
                 .isInstanceOf(BusinessException.class).extracting("code").isEqualTo("EMAIL_TAKEN");
         verify(inviteRepository, never()).save(any());
+    }
+
+    @Test
+    void theAgencyNeverSeesInviteTokensAndCannotInviteAnExistingAddressInAnyCase() {
+        when(staffUserRepository.findFirstByEmailIgnoreCase("new@agency.test")).thenReturn(Optional.empty());
+        when(inviteRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+        assertThat(inviteService.createInvite(new CreateInviteRequest("new@agency.test", StaffRole.RECOVERY_EXECUTIVE)).token())
+                .isNull();
+
+        when(staffUserRepository.findFirstByEmailIgnoreCase("ADMIN@navix.test")).thenReturn(Optional.of(user(1, StaffRole.ADMIN)));
+        assertThatThrownBy(() -> inviteService.createInvite(new CreateInviteRequest("ADMIN@navix.test", StaffRole.RECOVERY_EXECUTIVE)))
+                .isInstanceOf(BusinessException.class).extracting("code").isEqualTo("EMAIL_TAKEN");
+    }
+
+    @Test
+    void aRecoveryExecutiveInviteNeverTakesOverAnAccountCreatedAfterItWasIssued() {
+        com.navix.iam.entity.StaffInvite invite = new com.navix.iam.entity.StaffInvite();
+        invite.setEmail("later@navix.test");
+        invite.setRole(StaffRole.RECOVERY_EXECUTIVE);
+        invite.setToken("t");
+        invite.setExpiresAt(java.time.Instant.now().plusSeconds(3600));
+        when(inviteRepository.findByToken("t")).thenReturn(Optional.of(invite));
+        when(staffUserRepository.findFirstByEmailIgnoreCase("later@navix.test")).thenReturn(Optional.of(user(1, StaffRole.ADMIN)));
+        assertThatThrownBy(() -> inviteService.acceptInvite("t", "Hijack", "hash", null))
+                .isInstanceOf(BusinessException.class).extracting("code").isEqualTo("INVITE_EMAIL_TAKEN");
+        verify(staffUserRepository, never()).save(any());
     }
 
     @Test

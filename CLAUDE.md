@@ -392,7 +392,7 @@ Seam: `frontend/src/lib/api/live-journey.ts`. The borrower can only call borrowe
 | `ACCOUNTANT` | verify / reject repayments; resolve PayU review rows; transactions ledger |
 | `COLLECTION_HEAD` | assign cases, approve/reject settlements and field payments, Loans register, skip trace, mandates console |
 | `COLLECTION_EXECUTIVE` | only their own cases (`CASE_NOT_ASSIGNED` otherwise): interactions, payments, settlement proposals, manual debit |
-| `RECOVERY_HEAD` | **external recovery agency** (one agency) working the **Recovery stage** (loans **more than 7 days past due, DPD 8+**): assigns recovery cases, proposes settlements, **creates / invites / enables / disables its own Recovery Executives** (Staff → Recovery team; `StaffService`/`InviteService` allow that role only). Never approves money. Dashboard = the Recovery dashboard |
+| `RECOVERY_HEAD` | **external recovery agency** (one agency) working the **Recovery stage** (loans **more than 7 days past due, DPD 8+**): assigns recovery cases, proposes settlements, **creates / invites / enables / disables its own Recovery Executives** (Staff → Recovery team; `StaffService`/`InviteService` allow that role only; the agency never sees invite tokens, and a Recovery Executive invite is refused — at issue and again at accept — for any address that already has a staff account, any letter case, so it can never rewrite an existing account). Never approves money. Dashboard = the Recovery dashboard |
 | `RECOVERY_EXECUTIVE` | the agency's field staff: only the recovery cases they hold as recovery officer |
 | `TELECALLER` | lead list + call logs + remarks; no lifecycle authority |
 | `DSA` | external agent: own leads only; 3.5% of net disbursed on the lead's first loan, payable once repaid |

@@ -15,6 +15,9 @@ public interface StaffUserRepository extends JpaRepository<StaffUser, Long> {
 
     Optional<StaffUser> findByEmail(String email);
 
+    /** Case-insensitive twin, for the duplicate checks that must not be dodged by changing case. */
+    Optional<StaffUser> findFirstByEmailIgnoreCase(String email);
+
     List<StaffUser> findByRole(StaffRole role);
 
     /** Active-by-role lookup for assignee pickers (activation gating). */
