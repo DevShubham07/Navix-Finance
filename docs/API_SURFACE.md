@@ -123,6 +123,15 @@ All actions resolve the actor from the **JWT bearer** (`JwtAuthFilter` → `Acto
 | `GET /{id}/settlement-letter` | owner borrower or staff (DSA rejected) | base64 PDF of the **Settlement Letter** — the terms of the loan's operative approved settlement (dues on the approval day, settlement figure, waiver, paid, balance to settle). `NO_APPROVED_SETTLEMENT` otherwise. Each render is filed as a `SETTLEMENT_LETTER` document |
 | `GET /transactions?q=&direction=&from=&to=&page=&size=` | ACCOUNTANT/ADMIN | one page of the company-wide ledger (OUTGOING disbursals + INCOMING repayments), searchable, with the period applied in SQL on both halves. `{rows, page, size, total, totalInPaise, totalOutPaise}` — the totals cover the whole filter, not the page |
 
+### Customer messages sent & loan maintenance
+
+| Method + path | Role | Purpose |
+|---|---|---|
+| `GET /api/customers/{id}/sent-messages` | staff but DSA, within customer scope | the 200 newest messages sent to the customer, each with its per-channel deliveries (address, status, error) and the files an e-mail carried (V107) |
+| `GET /api/customers/{id}/sent-messages/deliveries/{deliveryId}/attachments/{index}` | same | `{url}` — presigned link to the kept copy of that exact file; `ATTACHMENT_NOT_KEPT` when none was stored |
+| `GET /api/admin/loans/closure-letters` | ADMIN | closure-letter backfill preview: CLOSED loans, with / without a filed NOC or closure letter |
+| `POST /api/admin/loans/closure-letters/backfill?afterLoanId=&limit=` | ADMIN | file the missing NOC / closure letter for one batch (≤ 500) of CLOSED loans; sends nothing; skips filed and unreconciled loans; returns counts + `nextAfterLoanId` (null when done) |
+
 ### DSA portal (`/api/dsa`) and DSA administration (`/api/admin/dsa`)
 
 `/api/dsa/**` is gated to the **`DSA` role only** (ADMIN oversight goes through `/api/admin/dsa`, so

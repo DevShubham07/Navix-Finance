@@ -74,4 +74,11 @@ public class NotificationDelivery {
     void onUpdate() {
         updatedAt = Instant.now();
     }
+
+    /**
+     * The files this e-mail carried (V107): a JSON array of {@code {fileName, contentType, sizeBytes,
+     * sha256, s3Key}}, {@code s3Key} being an immutable copy of the exact bytes sent. Null when none.
+     */
+    @Column(name = "attachments", columnDefinition = "text")
+    private String attachments;
 }

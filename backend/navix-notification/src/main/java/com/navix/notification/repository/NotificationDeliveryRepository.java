@@ -10,6 +10,8 @@ public interface NotificationDeliveryRepository extends JpaRepository<Notificati
 
     List<NotificationDelivery> findByNotificationIdOrderByIdAsc(Long notificationId);
 
+    List<NotificationDelivery> findByNotificationIdInOrderByIdAsc(java.util.Collection<Long> notificationIds);
+
     /** Deliveries matching a provider reference (the SES messageId) on a channel — bounce/complaint correlation. */
     List<NotificationDelivery> findByProviderRefAndChannel(String providerRef, NotificationChannel channel);
 }

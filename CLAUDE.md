@@ -134,7 +134,7 @@ backend/                       Spring Boot, Maven multi-module (com.navix)
   navix-onboarding/, navix-kyc/ legacy; their routes are denyAll in SecurityConfig — do not build on them
   navix-app/                   ★ the only bootable module: auth, SecurityConfig, JwtAuthFilter, schedulers,
                                dashboard, reports, search, skip trace, BSA, provider workbench, Flyway
-    src/main/resources/db/migration/   V1..V106 (the real schema)
+    src/main/resources/db/migration/   V1..V107 (the real schema)
   (navix-disbursement/ is a dead directory — only a stale target/, not in the pom)
 frontend/src/
   app/(marketing)/             public site — raw-HTML pages from _content/*.ts + marketing-scripts.tsx
@@ -255,7 +255,15 @@ checks pass, retrying daily and recording `noc_hold_reason`; `noc_sent_at` is se
 UPDATE. The LOAN_CLOSED e-mail no longer attaches it. Loans closed before V106 have no `noc_due_on`
 and are never auto-sent. **Every generation is filed in the application's documents**
 (`LoanLetterArchive`, doc types `SETTLEMENT_LETTER` / `NOC` / `SETTLEMENT_CLOSURE_LETTER`, S3 +
-the newest row refreshed in place).
+the newest row refreshed in place). Loans closed before V106: ADMIN → Settings → "Closure letters for
+past loans" files their NOC in batches (`/api/admin/loans/closure-letters[/backfill]`, sends nothing,
+skips loans with unreconciled payments).
+
+**What was sent (V107).** Every e-mail attachment is copied, before the send, to
+`notifications/<notification id>/<file>` in S3 (`EmailAttachmentArchive`; never overwritten) and
+described on `notification_delivery.attachments` (name, type, size, SHA-256, S3 key). Customer 360 →
+Communication → "Messages sent" lists every message sent to the customer with its per-channel outcome
+and downloads the exact file an e-mail carried (`GET /api/customers/{id}/sent-messages`).
 
 **NACH debit (`digio-debit`, off).** `MandateDebitScheduler` presents at **DPD 1, 3, 5, 9** (10:00
 IST); collections staff can present manually (`POST /api/collections/loans/{loanId}/debit`,
@@ -513,7 +521,7 @@ capped at 27 days + 5 penalty days (₹1,000) → ₹13,700. Prepaid on 2026-06-
 
 ## 10. Data model & migrations
 
-Flyway migrations live in **`backend/navix-app/src/main/resources/db/migration/`** — **V1..V106**,
+Flyway migrations live in **`backend/navix-app/src/main/resources/db/migration/`** — **V1..V107**,
 contiguous, applied on boot. Each file's header comment explains *why*; the index is
 [`docs/MIGRATIONS.md`](docs/MIGRATIONS.md).
 

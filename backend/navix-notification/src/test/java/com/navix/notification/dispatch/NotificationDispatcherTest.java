@@ -59,6 +59,8 @@ class NotificationDispatcherTest {
     private com.navix.common.staff.StaffPreferenceDirectory staffPreferences;
     @Mock
     private BorrowerContactDirectory borrowerContacts;
+    @Mock
+    private com.navix.notification.email.EmailAttachmentArchive attachmentArchive;
 
     private NotificationDispatcher dispatcher;
 
@@ -89,7 +91,7 @@ class NotificationDispatcherTest {
         // unstubbed-mock NPE for the ones that do reach it without caring about the resolved value.
         lenient().when(borrowerContacts.borrowerContact(any())).thenReturn(Optional.empty());
         dispatcher = new NotificationDispatcher(renderer, audienceResolver, notificationRepo, deliveryRepo,
-                loanDirectory, borrowerPreferences, staffPreferences, borrowerContacts,
+                loanDirectory, borrowerPreferences, staffPreferences, borrowerContacts, attachmentArchive,
                 List.of(okSender(NotificationChannel.IN_APP),
                         throwingSender(NotificationChannel.SMS),
                         okSender(NotificationChannel.EMAIL)));
@@ -102,6 +104,29 @@ class NotificationDispatcherTest {
                 n.setId(seq.getAndIncrement());
             }
             return n;
+        });
+    }
+
+    @Test
+    void anEmailWithAnAttachmentRecordsTheKeptCopyOnItsDeliveryRow() {
+        when(audienceResolver.resolve(any(), any())).thenReturn(List.of(borrower(7)));
+        var pdf = new com.navix.notification.email.EmailAttachment("DhanBoost-NOC-2.pdf", "application/pdf",
+                new byte[] {1, 2, 3});
+        when(attachmentArchive.archive(1L, List.of(pdf))).thenReturn("[{\"fileName\":\"DhanBoost-NOC-2.pdf\"}]");
+
+        dispatcher.dispatch(NotificationType.LOAN_NOC_ISSUED, NotificationContext.builder()
+                .customerId(7L).loanId(2L).put("documentName", "NOC").attachments(List.of(pdf)).build());
+
+        ArgumentCaptor<NotificationDelivery> deliveries = ArgumentCaptor.forClass(NotificationDelivery.class);
+        verify(deliveryRepo, times(2)).save(deliveries.capture());
+        assertThat(deliveries.getAllValues()).anySatisfy(d -> {
+            assertThat(d.getChannel()).isEqualTo(NotificationChannel.EMAIL);
+            assertThat(d.getAttachments()).contains("DhanBoost-NOC-2.pdf");
+        });
+        // IN_APP carries no attachment, so nothing is recorded on its row.
+        assertThat(deliveries.getAllValues()).anySatisfy(d -> {
+            assertThat(d.getChannel()).isEqualTo(NotificationChannel.IN_APP);
+            assertThat(d.getAttachments()).isNull();
         });
     }
 
@@ -244,7 +269,7 @@ class NotificationDispatcherTest {
         AtomicReference<RenderedMessage> captured = new AtomicReference<>();
         NotificationDispatcher localDispatcher = new NotificationDispatcher(
                 new TemplateRenderer(new NotificationTemplates()), audienceResolver, notificationRepo,
-                deliveryRepo, loanDirectory, borrowerPreferences, staffPreferences, borrowerContacts,
+                deliveryRepo, loanDirectory, borrowerPreferences, staffPreferences, borrowerContacts, attachmentArchive,
                 List.of(okSender(NotificationChannel.IN_APP), okSender(NotificationChannel.SMS),
                         capturingEmailSender(captured)));
 
@@ -268,7 +293,7 @@ class NotificationDispatcherTest {
         AtomicReference<RenderedMessage> captured = new AtomicReference<>();
         NotificationDispatcher localDispatcher = new NotificationDispatcher(
                 new TemplateRenderer(new NotificationTemplates()), audienceResolver, notificationRepo,
-                deliveryRepo, loanDirectory, borrowerPreferences, staffPreferences, borrowerContacts,
+                deliveryRepo, loanDirectory, borrowerPreferences, staffPreferences, borrowerContacts, attachmentArchive,
                 List.of(okSender(NotificationChannel.IN_APP), okSender(NotificationChannel.SMS),
                         capturingEmailSender(captured)));
 

@@ -1,0 +1,11 @@
+-- Which file an e-mail actually carried. Until now notification_delivery recorded that a message went
+-- out (address, status, provider ref) but not its attachment, and the NOC attached to the closing
+-- e-mail was rendered on the fly and never kept — so "which document did the customer receive?" had no
+-- answer in the software.
+--
+-- attachments: JSON array, one object per file attached to this delivery —
+--   {"fileName","contentType","sizeBytes","sha256","s3Key"}
+-- s3Key points at an immutable copy of the exact bytes sent (notifications/<notification id>/…,
+-- written by EmailAttachmentArchive before the send); it is null if that copy could not be stored.
+-- Null on every delivery without attachments, and on all rows written before this migration.
+alter table notification_delivery add column attachments text;

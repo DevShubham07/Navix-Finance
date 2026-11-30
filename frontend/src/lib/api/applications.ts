@@ -2534,6 +2534,39 @@ export const staffApi = {
 };
 
 // ---------------------------------------------------------------------------
+/** One file an e-mail carried (V107). `copyKept` = the exact bytes sent are stored and downloadable. */
+export interface SentAttachmentView {
+  index: number;
+  fileName: string;
+  contentType: string | null;
+  sizeBytes: number;
+  sha256: string;
+  copyKept: boolean;
+}
+
+export interface SentDeliveryView {
+  id: number;
+  channel: string;
+  address: string | null;
+  status: string;
+  error: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+  attachments: SentAttachmentView[];
+}
+
+/** A message the software sent the customer, with its per-channel delivery outcome. */
+export interface SentMessageView {
+  id: number;
+  type: string | null;
+  title: string;
+  body: string;
+  createdAt: string | null;
+  applicationId: number | null;
+  loanId: number | null;
+  deliveries: SentDeliveryView[];
+}
+
 // Customers (borrower-centric) — routes under /api/staff/customers/*
 // ---------------------------------------------------------------------------
 
@@ -2831,6 +2864,17 @@ export const customersApi = {
     bff<CustomerBlockView>(`${CUSTOMERS_BASE}/${customerId}/block`, "DELETE"),
 
   /** Staff call logs on a customer, optionally narrowed to one of their loans. */
+  /** Everything sent to this customer (in-app, SMS, e-mail, WhatsApp), newest first, with e-mail attachments. */
+  sentMessages: (customerId: number) =>
+    bff<SentMessageView[]>(`${CUSTOMERS_BASE}/${customerId}/sent-messages`, "GET"),
+
+  /** A short-lived link to the kept copy of one e-mailed file — the exact bytes the customer received. */
+  sentMessageAttachment: (customerId: number, deliveryId: number, index: number) =>
+    bff<{ url: string }>(
+      `${CUSTOMERS_BASE}/${customerId}/sent-messages/deliveries/${deliveryId}/attachments/${index}`,
+      "GET",
+    ),
+
   callLogs: (customerId: number, loanId?: number) =>
     bff<CallLogView[]>(
       `${CUSTOMERS_BASE}/${customerId}/call-logs${loanId != null ? `?loanId=${loanId}` : ""}`,
@@ -4085,7 +4129,34 @@ const ADMIN_EXPENSES_BASE = "/api/admin/expenses";
 
 export type OnboardingStatus = { paused: boolean; updatedBy: string | null; updatedAt: string | null };
 
+/** Closure-letter backfill preview: CLOSED loans, and how many already hold a filed NOC / closure letter. */
+export interface ClosureLetterStatus {
+  closedLoans: number;
+  withLetter: number;
+  withoutLetter: number;
+}
+
+/** One backfill batch. `nextAfterLoanId` is the cursor for the next batch; null when done. */
+export interface ClosureLetterBatch {
+  examined: number;
+  filed: number;
+  alreadyFiled: number;
+  noApplication: number;
+  held: number;
+  heldByReason: Record<string, number>;
+  failed: number;
+  nextAfterLoanId: number | null;
+}
+
 export const adminApi = {
+  /** Closure-letter backfill preview (ADMIN). Reads only. */
+  closureLetterStatus: () => bff<ClosureLetterStatus>("/api/admin/loans/closure-letters", "GET"),
+  /** File the NOC / closure letter for one batch of closed loans after `afterLoanId` (ADMIN). Sends nothing. */
+  backfillClosureLetters: (afterLoanId: number, limit = 200) =>
+    bff<ClosureLetterBatch>(
+      `/api/admin/loans/closure-letters/backfill?afterLoanId=${afterLoanId}&limit=${limit}`,
+      "POST",
+    ),
   /** Onboarding-paused waitlist submissions, newest first (ADMIN only). */
   waitlist: (q?: string) =>
     bff<WaitlistEntry[]>(`/api/staff/onboarding-waitlist${q ? `?q=${encodeURIComponent(q)}` : ""}`, "GET"),

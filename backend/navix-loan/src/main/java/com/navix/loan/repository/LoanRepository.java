@@ -55,6 +55,18 @@ public interface LoanRepository extends JpaRepository<Loan, Long> {
     @Query("update Loan l set l.nocHoldReason = :reason where l.id = :id and l.nocSentAt is null")
     int markNocHeld(@Param("id") Long id, @Param("reason") String reason);
 
+    /** One page of loans in a status after a cursor id, by id — the closure-letter backfill's batches. */
+    List<Loan> findByStatusAndIdGreaterThanOrderByIdAsc(LoanStatus status, Long afterId,
+                                                         org.springframework.data.domain.Pageable page);
+
+    long countByStatus(LoanStatus status);
+
+    /** Loans in {@code status} whose application already holds one of {@code docTypes} (no FKs: theta join). */
+    @Query("select count(distinct l.id) from Loan l, LoanApplication a, ApplicationDocument d"
+            + " where l.status = :status and a.loanId = l.id and d.applicationId = a.id and d.docType in :docTypes")
+    long countWithApplicationDocument(@Param("status") LoanStatus status,
+                                      @Param("docTypes") Collection<String> docTypes);
+
     /** CLOSED loans whose NOC is due (V106) and not yet sent, oldest first — the NOC sweep's worklist. */
     List<Loan> findByStatusAndNocSentAtIsNullAndNocDueOnLessThanEqualOrderByNocDueOnAscIdAsc(
             LoanStatus status, java.time.LocalDate dueOn);
