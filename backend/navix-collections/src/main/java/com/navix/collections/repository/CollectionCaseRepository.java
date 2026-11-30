@@ -46,6 +46,32 @@ public interface CollectionCaseRepository extends JpaRepository<CollectionCase, 
             + " from loan l where l.id in (:loanIds) and l.due_date is not null")
     List<Object[]> dpdByLoanId(@org.springframework.data.repository.query.Param("loanIds") Collection<Long> loanIds);
 
+    /** The recovery book's live loans (DPD 8+, IST), whole book. See {@code CollectionCaseDirectory#recoveryBookLoanIds}. */
+    @org.springframework.data.jpa.repository.Query(nativeQuery = true, value = RECOVERY_BOOK
+            + " select l.id from book l")
+    List<Long> recoveryBookLoanIds();
+
+    /** The recovery book's live loans held by one recovery officer. */
+    @org.springframework.data.jpa.repository.Query(nativeQuery = true, value = RECOVERY_BOOK
+            + " select l.id from book l join collection_case c on c.loan_id = l.id where c.recovery_officer_id = :officer")
+    List<Long> recoveryBookLoanIdsFor(@org.springframework.data.repository.query.Param("officer") Long officer);
+
+    /** Customers behind the whole recovery book. */
+    @org.springframework.data.jpa.repository.Query(nativeQuery = true, value = RECOVERY_BOOK
+            + " select distinct l.customer_id from book l")
+    List<Long> recoveryBookCustomerIds();
+
+    /** Customers behind one recovery officer's part of the book. */
+    @org.springframework.data.jpa.repository.Query(nativeQuery = true, value = RECOVERY_BOOK
+            + " select distinct l.customer_id from book l join collection_case c on c.loan_id = l.id"
+            + " where c.recovery_officer_id = :officer")
+    List<Long> recoveryBookCustomerIdsFor(@org.springframework.data.repository.query.Param("officer") Long officer);
+
+    /** Live loans more than 7 days past due today in IST (CollectionStage.RECOVERY_START_DPD = 8). */
+    String RECOVERY_BOOK = "with book as (select l.id, l.customer_id from loan l"
+            + " where l.status in ('ACTIVE', 'OVERDUE', 'IN_COLLECTIONS') and l.due_date is not null"
+            + " and cast((now() at time zone 'Asia/Kolkata') as date) - l.due_date >= 8)";
+
     /** Cases on a recovery executive's worklist (bigint staff id). */
     List<CollectionCase> findByRecoveryOfficerId(Long recoveryOfficerId);
 

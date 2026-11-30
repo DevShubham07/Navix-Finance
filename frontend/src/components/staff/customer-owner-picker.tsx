@@ -9,7 +9,7 @@ import { Section, KV } from "@/components/staff/detail-parts";
 import { useStaffSession } from "@/lib/auth/staff-session";
 import { customersApi, staffApi, type StaffSummary } from "@/lib/api/applications";
 
-const OWNER_ROLES = ["CREDIT_EXECUTIVE", "COLLECTION_EXECUTIVE", "RECOVERY_EXECUTIVE", "TELECALLER"] as const;
+const OWNER_ROLES = ["CREDIT_EXECUTIVE", "COLLECTION_EXECUTIVE", "TELECALLER"] as const;
 
 export function CustomerOwnerPicker({
   customerId,

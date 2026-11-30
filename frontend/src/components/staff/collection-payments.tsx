@@ -18,7 +18,7 @@ import {
 } from "@/lib/api/applications";
 import { formatDateTime } from "@/lib/utils";
 import { useStaffMe } from "@/components/staff/pipeline/hooks";
-import { canActOnStage, stageLockReason } from "@/lib/collections/stage";
+import { approverOf, canApproveStage, stageLockReason } from "@/lib/collections/stage";
 import { parsePositiveRupees, sanitizeRupeeInput } from "@/lib/collections/rupee-amount-input";
 
 /**
@@ -267,12 +267,12 @@ function HeadActions({ payment, onDone }: { payment: CollectionPaymentView; onDo
     },
   });
 
-  // A Recovery-stage payment (DPD 8+) is the Recovery Head's, a Collection-stage one the Collection
-  // Head's; the other Head reads it but the server would refuse the decision.
-  if (!canActOnStage(role, payment.stage)) {
+  // A Collection-stage payment is the Collection Head's to release; a Recovery-stage one (DPD 8+) is
+  // Admin's — the recovery agency is external. Anyone else reads it; the server refuses the decision.
+  if (!canApproveStage(role, payment.stage)) {
     return (
       <span className="text-xs italic text-muted" title={payment.stage ? stageLockReason(payment.stage) : undefined}>
-        Awaiting {payment.stage === "RECOVERY" ? "Recovery Head" : "Collection Head"}
+        Awaiting {approverOf(payment.stage)}
       </span>
     );
   }

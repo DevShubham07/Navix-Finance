@@ -243,8 +243,12 @@ collection officer, `recovery_officer_id` the recovery one (null = the Recovery 
 queue). Every case action (open, assign, interaction, settlement propose/approve/reject, field payment
 raise/approve/reject, manual debit/cancel) refuses the other team's stage with `RECOVERY_STAGE` /
 `COLLECTION_STAGE`; ADMIN acts on both. Collections keeps READ access to handed-off cases. Recovery
-roles' lists (worklist, settlements, payments, officers) are pinned to DPD 8+ server-side. Collection
-notifications use the `TO_STAGE_*` policies so they reach the stage's team. The **Recovery dashboard**
+roles' lists (worklist, settlements, payments, officers) are pinned to DPD 8+ server-side. **Money on a
+recovery-stage loan is never the agency's call** (`CollectionsService.assertMayApprove`,
+`RECOVERY_ADMIN_APPROVAL`): settlements are approved/rejected and settlement payments released by
+**ADMIN** (Settlements page, `recovery:approve`); every other payment goes straight to the Accountant (or
+ADMIN) to verify. Collection notifications use the `TO_STAGE_*` policies (`TO_STAGE_APPROVERS` = Collection
+Heads, or ADMINs on a recovery loan) so they reach the right desk. The **Recovery dashboard**
 (`GET /api/dashboard/recovery`, `RecoveryDashboardService`) is the Admin overview's "Recovery (DPD 8+)"
 tab and the Recovery roles' Dashboard: book/unallocated/NPA, recovered ₹ (payments made at DPD 8+),
 closed from recovery, new into recovery, the Collections→Recovery funnel, per-executive table and an
@@ -385,11 +389,23 @@ Seam: `frontend/src/lib/api/live-journey.ts`. The borrower can only call borrowe
 | `ACCOUNTANT` | verify / reject repayments; resolve PayU review rows; transactions ledger |
 | `COLLECTION_HEAD` | assign cases, approve/reject settlements and field payments, Loans register, skip trace, mandates console |
 | `COLLECTION_EXECUTIVE` | only their own cases (`CASE_NOT_ASSIGNED` otherwise): interactions, payments, settlement proposals, manual debit |
-| `RECOVERY_HEAD` | the Collection Head's twin for the **Recovery stage** (loans **more than 7 days past due, DPD 8+**): assigns recovery cases, approves recovery settlements/field payments; same screens and tokens; Dashboard = the Recovery dashboard |
-| `RECOVERY_EXECUTIVE` | the Collection Executive's twin for the Recovery stage: only the cases they hold as recovery officer |
+| `RECOVERY_HEAD` | **external recovery agency** (one agency) working the **Recovery stage** (loans **more than 7 days past due, DPD 8+**): assigns recovery cases, proposes settlements, **creates / invites / enables / disables its own Recovery Executives** (Staff → Recovery team; `StaffService`/`InviteService` allow that role only). Never approves money. Dashboard = the Recovery dashboard |
+| `RECOVERY_EXECUTIVE` | the agency's field staff: only the recovery cases they hold as recovery officer |
 | `TELECALLER` | lead list + call logs + remarks; no lifecycle authority |
 | `DSA` | external agent: own leads only; 3.5% of net disbursed on the lead's first loan, payable once repaid |
 | `ADMIN` | oversight; bypasses role checks and the credit SoD, so may walk a loan solo by switching working role; corrections, flags in Settings, reports, messaging, eSign documents |
+
+> **⚠ The recovery agency is firewalled by an ALLOWLIST** (`navix-app` `RecoveryAgencyFirewall`, after
+> `JwtAuthFilter`): a token whose REAL role is `RECOVERY_*` reaches only auth, own profile, notifications,
+> preferences, feature flags, storage, `/api/collections/**`, `/api/dashboard/recovery`, `/api/customers/**`,
+> `/api/applications/**`, `/api/loan/**`, global search, skip trace, and `/api/staff` + `/api/staff/{id}` +
+> `/api/staff/invites` (team management) — everything else is `403 AGENCY_FORBIDDEN`, and a few
+> whole-book paths inside those areas are denied too (credit queue, stats, customer export, collection
+> handover, PayU review). Inside, data is the **live recovery book** (`CollectionCaseDirectory.recoveryBook*`:
+> ACTIVE/OVERDUE/IN_COLLECTIONS loans at DPD 8+; a Recovery Executive only their cases): `CustomerService.scope`,
+> `RepaymentService.requireReadableLoan`, `CollectionsService.requireAgencyReach`, and the settlements /
+> payments lists (live loans only). A customer drops out of reach when the loan closes. **A new endpoint is
+> closed to the agency by default — add it to the allowlist only if the agency's work needs it, and scope it.**
 
 > **⚠ `DSA` is an authz *exclusion*, not just an absence of permissions.** Several controllers gate
 > with a deny-list (`requireStaff()` rejects only BORROWER/ANONYMOUS), so a new role is
@@ -407,7 +423,8 @@ Seam: `frontend/src/lib/api/live-journey.ts`. The borrower can only call borrowe
 `customer:manage`, `document:upload`, `leads:manage`, `leads:import` (every role), `referral:payout`,
 `mandate:override` (this application's own newest `BANK_UNSUPPORTED` attempt only), `mandate:debit`,
 `verification:retry`, `dsa:portal` (DSA only — not ADMIN), `dsa:manage`, `waitlist:view`,
-`message:send`. The Admin working role uses the narrower `ADMIN_ROLE_PERMISSIONS` set.
+`message:send`, `recovery:dashboard` (ADMIN), `recovery:approve` (ADMIN — recovery-stage money),
+`recovery:team` (RECOVERY_HEAD). The Admin working role uses the narrower `ADMIN_ROLE_PERMISSIONS` set.
 
 **Working role (switcher).** A header pill picks the working role: ADMIN → Admin (default), Credit
 Head, Credit Executive, Disbursement Head, Accountant, Collection Head, Collection Executive,

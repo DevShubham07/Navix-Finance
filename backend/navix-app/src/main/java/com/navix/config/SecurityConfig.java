@@ -88,6 +88,8 @@ public class SecurityConfig {
             .exceptionHandling(ex -> ex.authenticationEntryPoint(
                     new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
             .addFilterBefore(new JwtAuthFilter(jwtService, staffSessionRegistry), UsernamePasswordAuthenticationFilter.class)
+            // The external recovery agency's allowlist: runs once the actor is known (RecoveryAgencyFirewall).
+            .addFilterAfter(new RecoveryAgencyFirewall(), JwtAuthFilter.class)
             // RequestLoggingFilter runs FIRST (before JwtAuthFilter) so the requestId MDC is set for
             // every request — including 401s — and it emits the one-line access log on the way out.
             .addFilterBefore(new RequestLoggingFilter(), JwtAuthFilter.class);

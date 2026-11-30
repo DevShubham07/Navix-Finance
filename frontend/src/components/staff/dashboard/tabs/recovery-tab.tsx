@@ -158,7 +158,7 @@ export function RecoveryTab({ params }: DashTabProps) {
       label: "Waiting for approval",
       value: nf((k?.pendingSettlements ?? 0) + (k?.pendingPayments ?? 0)),
       sub: `${nf(k?.pendingSettlements)} settlement${k?.pendingSettlements === 1 ? "" : "s"} · ${nf(k?.pendingPayments)} payment${k?.pendingPayments === 1 ? "" : "s"}`,
-      info: "Recovery-stage settlements proposed and field payments recorded that wait for the Recovery Head's decision (today, not the period).",
+      info: "Recovery-stage settlements proposed and settlement payments recorded that wait for Admin's decision (today, not the period). Other payments go straight to the Accountant.",
       icon: ClipboardCheck,
       tone: "violet",
     },

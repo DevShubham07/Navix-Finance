@@ -44,6 +44,15 @@ public enum CollectionStage {
     /** The two executives (case-scoped roles). */
     public static final Set<String> EXECUTIVE_ROLES = Set.of(COLLECTION_EXECUTIVE, RECOVERY_EXECUTIVE);
 
+    /**
+     * The external recovery agency's roles. The agency is a separate organisation: these roles are
+     * firewalled to the live recovery book (see {@code RecoveryAgencyFirewall} and the recovery-book
+     * scoping in the services), never the whole customer database.
+     */
+    public static boolean isRecoveryRole(String role) {
+        return RECOVERY_HEAD.equals(role) || RECOVERY_EXECUTIVE.equals(role);
+    }
+
     /** The stage a loan this many days past due is in. */
     public static CollectionStage of(int dpd) {
         return dpd >= RECOVERY_START_DPD ? RECOVERY : COLLECTION;

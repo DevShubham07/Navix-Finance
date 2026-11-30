@@ -16,6 +16,7 @@ import static com.navix.notification.catalog.RecipientPolicy.TO_ADMINS;
 import static com.navix.notification.catalog.RecipientPolicy.TO_ASSIGNED_EXECUTIVE;
 import static com.navix.notification.catalog.RecipientPolicy.TO_BORROWER;
 import static com.navix.notification.catalog.RecipientPolicy.TO_STAGE_EXECUTIVES;
+import static com.navix.notification.catalog.RecipientPolicy.TO_STAGE_APPROVERS;
 import static com.navix.notification.catalog.RecipientPolicy.TO_STAGE_HEADS;
 import static com.navix.notification.catalog.RecipientPolicy.TO_CREDIT_HEADS;
 import static com.navix.notification.catalog.RecipientPolicy.TO_DISBURSEMENT_HEADS;
@@ -131,12 +132,12 @@ public enum NotificationType {
     // The *_STAGE_* policies pick the Collection or the Recovery team from the loan's live stage
     // (Recovery from DPD 8), so a recovery case never pings the Collection Head and vice versa.
     COLLECTION_CASE_OPENED(COLLECTIONS, Set.of(IN_APP), Set.of(TO_STAGE_HEADS, TO_STAGE_EXECUTIVES)),
-    SETTLEMENT_PROPOSED(COLLECTIONS, Set.of(IN_APP), Set.of(TO_STAGE_HEADS)),
+    SETTLEMENT_PROPOSED(COLLECTIONS, Set.of(IN_APP), Set.of(TO_STAGE_APPROVERS)),
     SETTLEMENT_APPROVED(COLLECTIONS, Set.of(IN_APP, SMS, WHATSAPP), Set.of(TO_BORROWER)),
     SETTLEMENT_REJECTED(COLLECTIONS, Set.of(IN_APP), Set.of(TO_STAFF_SUBJECT)),
     // A collections payment awaits its checker (V47): the Collection Head for a settlement, the
     // Accountant for everything else. Two types, because they are two different desks.
-    COLLECTION_PAYMENT_TO_APPROVE(COLLECTIONS, Set.of(IN_APP), Set.of(TO_STAGE_HEADS)),
+    COLLECTION_PAYMENT_TO_APPROVE(COLLECTIONS, Set.of(IN_APP), Set.of(TO_STAGE_APPROVERS)),
     COLLECTION_PAYMENT_TO_VALIDATE(COLLECTIONS, Set.of(IN_APP), Set.of(TO_ACCOUNTANTS)),
     // The Accountant decided — back to the officer who took the payment AND the Head who owns the
     // case (decision 44), so a rejection can't sit unseen in one person's inbox.

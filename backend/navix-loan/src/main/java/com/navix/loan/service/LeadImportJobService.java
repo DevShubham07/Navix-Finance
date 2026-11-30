@@ -51,7 +51,7 @@ public class LeadImportJobService {
      */
     private static final List<String> DETAIL_ROLES = List.of(
             "CREDIT_EXECUTIVE", "CREDIT_HEAD", "DISBURSEMENT_HEAD", "ACCOUNTANT",
-            "COLLECTION_HEAD", "COLLECTION_EXECUTIVE", "RECOVERY_HEAD", "RECOVERY_EXECUTIVE", "TELECALLER", "ADMIN");
+            "COLLECTION_HEAD", "COLLECTION_EXECUTIVE", "TELECALLER", "ADMIN");
 
     private final LeadImportJobRepository jobRepository;
     private final ApplicationEventPublisher events;

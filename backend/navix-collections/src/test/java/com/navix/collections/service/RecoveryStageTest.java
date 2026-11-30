@@ -181,6 +181,44 @@ class RecoveryStageTest {
     }
 
     @Test
+    void moneyOnARecoveryLoanIsApprovedByAdminNeverTheAgency() {
+        caseAtDpd(20);
+        as("15", "RECOVERY_HEAD");
+        assertThatThrownBy(() -> service.assertMayApprove(caseId))
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("code", "RECOVERY_ADMIN_APPROVAL");
+        as("1", "ADMIN");
+        service.assertMayApprove(caseId); // no throw
+    }
+
+    @Test
+    void theCollectionHeadStillApprovesCollectionStageMoney() {
+        caseAtDpd(4);
+        as("8", "COLLECTION_HEAD");
+        service.assertMayApprove(caseId); // no throw
+    }
+
+    @Test
+    void theAgencyLosesTheCaseOnceTheLoanCloses() {
+        as("15", "RECOVERY_HEAD");
+        CollectionCase c = new CollectionCase();
+        c.setId(caseId);
+        c.setLoanId(2L);
+        c.setRecoveryOfficerId(16L);
+        when(caseRepository.findById(caseId)).thenReturn(Optional.of(c));
+        LocalDate due = LocalDate.now(IST).minusDays(30);
+        when(loanDirectory.findLoan(2L)).thenReturn(Optional.of(new LoanSummary(2L, 7L, 1L, "CLOSED",
+                800_000L, 705_600L, 1_040_000L, 0L, due.minusDays(27), due,
+                "Asha Verma", "ABXXXXX34F", "9876543210", "Acme Corp", "SALARIED", 3_200_000L, "HDFC", false)));
+        assertThatThrownBy(() -> service.getCaseDetail(caseId))
+                .isInstanceOf(com.navix.common.exception.ResourceNotFoundException.class);
+        // Internal staff still read the closed case.
+        as("1", "ADMIN");
+        when(staffDirectory.findStaff(any())).thenReturn(Optional.empty());
+        assertThat(service.getCaseDetail(caseId).loanId()).isEqualTo(2L);
+    }
+
+    @Test
     void theOfficerPickerFollowsTheCallersTeamAndAllListsBoth() {
         StaffSummary coll = new StaffSummary(9L, "Sana", "COLLECTION_EXECUTIVE", true);
         StaffSummary rec = new StaffSummary(16L, "Isha", "RECOVERY_EXECUTIVE", true);

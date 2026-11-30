@@ -64,6 +64,7 @@ public class AudienceResolver {
             case TO_RECOVERY_HEADS -> staff.contactsByRole("RECOVERY_HEAD");
             case TO_RECOVERY_EXECUTIVES -> staff.contactsByRole("RECOVERY_EXECUTIVE");
             case TO_STAGE_HEADS -> staff.contactsByRole(ctx.recoveryStage() ? "RECOVERY_HEAD" : "COLLECTION_HEAD");
+            case TO_STAGE_APPROVERS -> staff.contactsByRole(ctx.recoveryStage() ? "ADMIN" : "COLLECTION_HEAD");
             case TO_STAGE_EXECUTIVES -> staff.contactsByRole(
                     ctx.recoveryStage() ? "RECOVERY_EXECUTIVE" : "COLLECTION_EXECUTIVE");
             case TO_ADMINS -> staff.contactsByRole("ADMIN");

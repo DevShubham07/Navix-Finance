@@ -185,6 +185,7 @@ public class ApplicationController {
                     iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate to,
             @RequestParam(required = false) String q) {
         requireStaff();
+        rejectRecoveryAgency();
         return ApiResponse.ok(enrich(flow.creditHeadQueue(from, to, q)));
     }
 
@@ -201,6 +202,7 @@ public class ApplicationController {
     public ApiResponse<List<StaffSummary>> assignableExecutives(
             @RequestParam(defaultValue = "CREDIT_EXECUTIVE") String role) {
         requireStaff();
+        rejectRecoveryAgency();
         return ApiResponse.ok(staffDirectory.listActive(role));
     }
 
@@ -208,6 +210,7 @@ public class ApplicationController {
     @GetMapping("/stats")
     public ApiResponse<Map<ApplicationStatus, Long>> stats() {
         requireStaff();
+        rejectRecoveryAgency();
         return ApiResponse.ok(flow.countsByStatus());
     }
 
@@ -341,6 +344,7 @@ public class ApplicationController {
     @PostMapping("/{id}/send-reminder")
     public ApiResponse<ApplicationVerificationService.ReminderResult> sendReminder(@PathVariable Long id) {
         requireStaff();
+        rejectRecoveryAgency();
         customerService.assertVisible(flow.customerIdOf(id));
         return ApiResponse.ok(verification.sendKycReminder(id));
     }
@@ -353,6 +357,7 @@ public class ApplicationController {
     public ApiResponse<VerificationOutreachService.ResumeLink> resumeLinkPreview(
             @PathVariable Long id, @PathVariable String checkType) {
         requireStaff();
+        rejectRecoveryAgency();
         return ApiResponse.ok(verificationOutreach.preview(id, checkType));
     }
 
@@ -362,6 +367,7 @@ public class ApplicationController {
             @PathVariable Long id, @PathVariable String checkType,
             @Valid @RequestBody ShareResumeLinkRequest req) {
         requireStaff();
+        rejectRecoveryAgency();
         return ApiResponse.ok(verificationOutreach.share(id, checkType, req.channel()));
     }
 
@@ -887,6 +893,18 @@ public class ApplicationController {
      * limited to the coarse conversion status served by {@code /api/dsa/leads}, which is built from
      * the attributed application without ever exposing it.
      */
+    /**
+     * The external recovery agency (real role RECOVERY_*) may read applications inside its recovery book
+     * (through {@code requireBorrowerOwnsOrStaff} / the customer scope) but takes no part in the credit
+     * pipeline: no reminders, verification links or pipeline-wide reads. {@code RecoveryAgencyFirewall}
+     * already refuses the literal pipeline paths; this covers the per-application ones.
+     */
+    private static void rejectRecoveryAgency() {
+        if (com.navix.common.collections.CollectionStage.isRecoveryRole(ActorContext.get().role())) {
+            throw new BusinessException("AGENCY_FORBIDDEN", "The recovery agency cannot do this");
+        }
+    }
+
     private static void rejectDsa(String role) {
         if ("DSA".equals(role)) {
             throw new BusinessException("FORBIDDEN_ROLE", "DSAs cannot view applications");

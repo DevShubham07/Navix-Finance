@@ -141,7 +141,7 @@ public class BorrowerAnalyzerService {
 
     /** Roles that may see the book-wide rupee totals; everyone else gets counts only. */
     private static final java.util.Set<String> MONEY_VIEW_ROLES =
-            java.util.Set.of("ADMIN", "CREDIT_HEAD", "COLLECTION_HEAD", "RECOVERY_HEAD", "DISBURSEMENT_HEAD");
+            java.util.Set.of("ADMIN", "CREDIT_HEAD", "COLLECTION_HEAD", "DISBURSEMENT_HEAD");
 
     static AnalyzerView withoutBookMoney(AnalyzerView v) {
         Benchmarks b = v.benchmarks();

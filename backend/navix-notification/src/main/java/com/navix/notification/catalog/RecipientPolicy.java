@@ -29,6 +29,12 @@ public enum RecipientPolicy {
     TO_STAGE_HEADS,
     /** As {@link #TO_STAGE_HEADS}, for the stage's executives. */
     TO_STAGE_EXECUTIVES,
+    /**
+     * Who decides money on the loan's live stage: the Collection Heads on a Collection-stage loan, the
+     * ADMINs on a Recovery-stage one (the recovery agency is external and never approves settlements or
+     * payment releases).
+     */
+    TO_STAGE_APPROVERS,
     TO_ADMINS,
     TO_STAFF_SUBJECT
 }

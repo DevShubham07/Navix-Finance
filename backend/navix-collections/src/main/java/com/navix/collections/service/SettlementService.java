@@ -138,7 +138,7 @@ public class SettlementService {
         Settlement s = settlementRepository.findById(settlementId)
                 .orElseThrow(() -> new ResourceNotFoundException("Settlement", String.valueOf(settlementId)));
         requirePending(s);
-        collectionsService.assertCaseActionable(s.getCollectionCaseId()); // the stage's own Head decides
+        collectionsService.assertMayApprove(s.getCollectionCaseId()); // the stage's Head; ADMIN only on recovery loans
         long approver = actorStaffId();
         Long proposedBy = s.getProposedBy();
         if (proposedBy != null && proposedBy == approver) {
@@ -174,7 +174,7 @@ public class SettlementService {
         Settlement s = settlementRepository.findById(settlementId)
                 .orElseThrow(() -> new ResourceNotFoundException("Settlement", String.valueOf(settlementId)));
         requirePending(s);
-        collectionsService.assertCaseActionable(s.getCollectionCaseId());
+        collectionsService.assertMayApprove(s.getCollectionCaseId());
         long rejecter = actorStaffId();
         Long proposedBy = s.getProposedBy();
         if (proposedBy != null && proposedBy == rejecter) {
@@ -278,8 +278,12 @@ public class SettlementService {
         Map<Long, LoanSummary> loans = loanIds.isEmpty() ? Map.of() : loanDirectory.findLoans(loanIds);
         Map<Long, LoanDues> dues = loanIds.isEmpty() ? Map.of() : loanDirectory.findDues(loanIds);
         com.navix.common.collections.CollectionStage pinned = collectionsService.pinnedStageOrNull();
+        // The external recovery agency sees settlements on LIVE loans only: a closed loan's customer is
+        // outside its book (each row carries PAN, bank account and bureau score).
+        boolean agency = collectionsService.callerIsRecoveryAgency();
         return settlements.stream().map(s -> toView(s, names, cases, loans, dues))
                 .filter(v -> pinned == null || v.stage() == pinned)
+                .filter(v -> !agency || isLive(v.loanStatus()))
                 .toList();
     }
 
@@ -306,6 +310,10 @@ public class SettlementService {
                 s.getRejectedBy() == null ? null : names.get(s.getRejectedBy()),
                 officer == null ? null : names.get(officer),
                 loanId, loanId == null ? null : loans.get(loanId), loanId == null ? null : dues.get(loanId));
+    }
+
+    private static boolean isLive(String loanStatus) {
+        return loanStatus != null && java.util.Set.of("ACTIVE", "OVERDUE", "IN_COLLECTIONS").contains(loanStatus);
     }
 
     /** The case's owner in its loan's live stage (collection officer, or recovery officer from DPD 8). */

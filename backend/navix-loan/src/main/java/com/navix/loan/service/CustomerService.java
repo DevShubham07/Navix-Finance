@@ -148,7 +148,7 @@ public class CustomerService {
      * frontend copy only drives wording — this set is the enforcement.
      */
     private static final Set<String> FULL_CUSTOMER_VIEW_ROLES =
-            Set.of("ADMIN", "CREDIT_HEAD", "COLLECTION_HEAD", "RECOVERY_HEAD", "DISBURSEMENT_HEAD");
+            Set.of("ADMIN", "CREDIT_HEAD", "COLLECTION_HEAD", "DISBURSEMENT_HEAD");
 
     /** IST, matching {@code ApplicationFlowService} — day boundaries are an Indian business day. */
     private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
@@ -202,6 +202,15 @@ public class CustomerService {
             return new CustomerScope(Set.of(), null);
         }
 
+        // The recovery agency is an external organisation: its whole world is the LIVE recovery book
+        // (loans more than 7 days past due) — the Recovery Head all of it, a Recovery Executive the
+        // cases they hold. Nothing else counts (no ownership, decisions or closed loans), so a customer
+        // drops out of reach the moment their loan closes.
+        if (com.navix.common.collections.CollectionStage.isRecoveryRole(role)) {
+            Long officer = com.navix.common.collections.CollectionStage.RECOVERY_EXECUTIVE.equals(role) ? staffId : null;
+            return new CustomerScope(new HashSet<>(nullSafe(collectionCaseDirectory.recoveryBookCustomerIds(officer))), null);
+        }
+
         Set<Long> owned = new HashSet<>(
                 nullSafe(applicationRepository.findCustomerIdsByAssignedExecutiveId(staffId)));
         owned.addAll(decidedCustomerIds(staffId));
@@ -215,10 +224,8 @@ public class CustomerService {
         // lifecycle actions, so logging a call, an interaction or a payment never earns visibility.
         // Their book is the collection cases assigned to them, which lives in navix-collections and
         // is reached through the port rather than a cross-module repository.
-        // A Recovery Executive's book is the cases they hold as recovery officer (DPD 8+); a collection
-        // officer keeps seeing the borrowers they handed off (the history is theirs).
+        // A collection officer keeps seeing the borrowers they handed off to Recovery (the history is theirs).
         Set<Long> collectionLoanIds = new HashSet<>(nullSafe(collectionCaseDirectory.loanIdsAssignedTo(staffId)));
-        collectionLoanIds.addAll(nullSafe(collectionCaseDirectory.loanIdsInRecoveryAssignedTo(staffId)));
         if (!collectionLoanIds.isEmpty()) {
             owned.addAll(nullSafe(loanRepository.findCustomerIdsByIdIn(collectionLoanIds)));
         }
@@ -286,6 +293,12 @@ public class CustomerService {
         Long staffId = actorStaffId();
         if (staffId == null) {
             return Set.of();
+        }
+        CurrentActor actor = ActorContext.get();
+        if (actor != null && com.navix.common.collections.CollectionStage.isRecoveryRole(actor.effectiveRole())) {
+            // The recovery agency owns nothing and decides nothing; "my customers" is its recovery book.
+            CustomerScope scope = scope();
+            return scope == null ? Set.of() : scope.ownedIds();
         }
         Set<Long> mine = new HashSet<>(nullSafe(ownerRepository.findCustomerIdsByOwnerStaffId(staffId)));
         mine.addAll(decidedCustomerIds(staffId));
@@ -1340,7 +1353,7 @@ public class CustomerService {
      */
     @Transactional
     public CustomerDetail assignOwner(Long customerId, Long staffId) {
-        requireRole("CREDIT_HEAD", "COLLECTION_HEAD", "RECOVERY_HEAD", "TELECALLER");
+        requireRole("CREDIT_HEAD", "COLLECTION_HEAD", "TELECALLER");
         // Ensure the customer exists (404 otherwise).
         detail(customerId);
 

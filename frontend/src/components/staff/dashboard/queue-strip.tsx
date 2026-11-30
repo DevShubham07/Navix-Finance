@@ -48,8 +48,8 @@ const QUEUE: Partial<Record<StaffRole, { label: string; info: string }>> = {
     info: "Work overdue loans assigned to you in your DPD buckets and log borrower interactions.",
   },
   RECOVERY_HEAD: {
-    label: "Recovery settlements awaiting your approval",
-    info: "Approve or reject the settlements recovery executives propose on loans more than 7 days past due (DPD 8+). Separation of duties applies — you can't approve one you proposed.",
+    label: "Recovery settlements awaiting Admin",
+    info: "Settlements your team proposed on loans more than 7 days past due (DPD 8+). Admin approves or rejects them; payments you collect are verified by the Accountant or Admin.",
   },
   RECOVERY_EXECUTIVE: {
     label: "Open recovery cases",

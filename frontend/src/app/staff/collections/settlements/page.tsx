@@ -9,7 +9,7 @@ import { PeriodPicker } from "@/components/staff/period-picker";
 import { rangeFor, type Range } from "@/lib/period";
 import { errMessage, PermissionGate } from "@/components/staff/live-pipeline";
 import { useStaffMe } from "@/components/staff/pipeline/hooks";
-import { canActOnStage, stageLockReason } from "@/lib/collections/stage";
+import { approverOf, canApproveStage, stageLockReason } from "@/lib/collections/stage";
 import { pageTitleFor } from "@/components/staff/staff-nav";
 import { ExportMenu } from "@/components/staff/export-menu";
 import { collectionsApi, openDocument, paiseToINR, staffApi, type SettlementView, type SettlementStatusName } from "@/lib/api/applications";
@@ -22,6 +22,7 @@ import { useClientRegister } from "@/lib/staff/use-client-register";
 import { Th, thBag, describeRegister } from "@/lib/staff/register-th";
 import { EmptyState, ErrorState, InfoTooltip, Skeleton, StatusBadge, toast } from "@/components/ui";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { CollectionPaymentApprovalQueue } from "@/components/staff/collection-payments";
 import {
   SETTLEMENT_SEGMENTS,
   SETTLEMENT_SEGMENT_LABEL,
@@ -273,6 +274,14 @@ export default function CollectionsSettlementsPage() {
         </button>
       </PageHeader>
 
+      {/* Admin releases settlement payments on recovery loans (DPD 8+) — the recovery agency is external
+          and never approves money; the Collection Head keeps theirs on Live applications. */}
+      <PermissionGate permission="recovery:approve" fallback={null}>
+        <div className="mb-4">
+          <CollectionPaymentApprovalQueue />
+        </div>
+      </PermissionGate>
+
       <div className="flex flex-wrap items-start justify-between gap-2">
         <PeriodPicker
           preset={preset}
@@ -519,18 +528,14 @@ export default function CollectionsSettlementsPage() {
                           // Only the Collection Head (collections:manage) decides; the backend enforces
                           // the role + proposer≠approver SoD too.
                           <PermissionGate
-                            permission="collections:manage"
-                            fallback={
-                              <span className="text-xs italic text-muted">
-                                Awaiting {s.stage === "RECOVERY" ? "Recovery Head" : "Collection Head"}
-                              </span>
-                            }
+                            permission={["collections:manage", "recovery:approve"]}
+                            fallback={<span className="text-xs italic text-muted">Awaiting {approverOf(s.stage)}</span>}
                           >
-                            {!canActOnStage(me?.role, s.stage) ? (
-                              // The other team's loan (Recovery from DPD 8): the server would refuse
-                              // with RECOVERY_STAGE / COLLECTION_STAGE, so show whose decision it is.
+                            {!canApproveStage(me?.role, s.stage) ? (
+                              // Who decides: the Collection Head on a collection loan, Admin on a recovery
+                              // loan (DPD 8+; the recovery agency is external). The server refuses others.
                               <span className="text-xs italic text-muted" title={s.stage ? stageLockReason(s.stage) : undefined}>
-                                Awaiting {s.stage === "RECOVERY" ? "Recovery Head" : "Collection Head"}
+                                Awaiting {approverOf(s.stage)}
                               </span>
                             ) : isOwnSettlementProposal(s, myId) ? (
                               // The server would refuse either button with SOD_VIOLATION — say so up

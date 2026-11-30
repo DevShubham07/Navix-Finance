@@ -56,6 +56,20 @@ public interface CollectionCaseDirectory {
     }
 
     /**
+     * The recovery agency's book: LIVE loans (ACTIVE / OVERDUE / IN_COLLECTIONS) more than 7 days past due
+     * today (IST, {@link CollectionStage}). {@code recoveryOfficerStaffId} null = the whole book (the
+     * Recovery Head); else only loans whose case that officer holds. Closed loans are never in it.
+     */
+    default Set<Long> recoveryBookLoanIds(Long recoveryOfficerStaffId) {
+        return Set.of();
+    }
+
+    /** The customers behind {@link #recoveryBookLoanIds}. */
+    default Set<Long> recoveryBookCustomerIds(Long recoveryOfficerStaffId) {
+        return Set.of();
+    }
+
+    /**
      * Whether the loan has a collections payment (a field payment or a settlement instalment) still
      * awaiting the Collection Head or the Accountant. Such money is unreconciled, so it holds the
      * loan's NOC. Defaults to false so test doubles need not implement it.

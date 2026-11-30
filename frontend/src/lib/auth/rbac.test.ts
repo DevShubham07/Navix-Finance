@@ -96,17 +96,26 @@ describe("mandate:debit", () => {
   });
 });
 
-describe("recovery roles mirror the collection roles", () => {
-  it("Recovery Head holds exactly the Collection Head's tokens, Recovery Executive the Collection Executive's", () => {
-    expect(effectivePermissions("RECOVERY_HEAD", "RECOVERY_HEAD")).toEqual(effectivePermissions("COLLECTION_HEAD", "COLLECTION_HEAD"));
-    expect(effectivePermissions("RECOVERY_EXECUTIVE", "RECOVERY_EXECUTIVE")).toEqual(
-      effectivePermissions("COLLECTION_EXECUTIVE", "COLLECTION_EXECUTIVE"),
-    );
+describe("the recovery agency (external) is firewalled to its recovery book", () => {
+  it("never holds a whole-book or money-approval token", () => {
+    for (const r of ["RECOVERY_HEAD", "RECOVERY_EXECUTIVE"] as const) {
+      for (const p of ["customer:view:all", "customer:assign", "loan:register", "leads:import", "recovery:approve", "staff:manage"] as const) {
+        expect(can(r, r, p)).toBe(false);
+      }
+      expect(can(r, r, "customer:view")).toBe(true);
+    }
   });
 
-  it("the Recovery dashboard link is the Admin working role's only", () => {
+  it("the Head runs the cases and the team; the Executive works their own cases", () => {
+    expect(can("RECOVERY_HEAD", "RECOVERY_HEAD", "collections:manage")).toBe(true);
+    expect(can("RECOVERY_HEAD", "RECOVERY_HEAD", "recovery:team")).toBe(true);
+    expect(can("RECOVERY_EXECUTIVE", "RECOVERY_EXECUTIVE", "recovery:team")).toBe(false);
+    expect(can("RECOVERY_EXECUTIVE", "RECOVERY_EXECUTIVE", "collections:interact")).toBe(true);
+  });
+
+  it("Admin approves recovery money and opens the Recovery dashboard", () => {
+    expect(can("ADMIN", "ADMIN", "recovery:approve")).toBe(true);
     expect(can("ADMIN", "ADMIN", "recovery:dashboard")).toBe(true);
-    expect(can("RECOVERY_HEAD", "RECOVERY_HEAD", "recovery:dashboard")).toBe(false);
-    expect(can("COLLECTION_HEAD", "COLLECTION_HEAD", "recovery:dashboard")).toBe(false);
+    expect(can("COLLECTION_HEAD", "COLLECTION_HEAD", "recovery:approve")).toBe(false);
   });
 });

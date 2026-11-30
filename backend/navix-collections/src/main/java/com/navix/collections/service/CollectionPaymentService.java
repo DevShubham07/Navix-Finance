@@ -152,7 +152,7 @@ public class CollectionPaymentService {
             throw new BusinessException("PAYMENT_NOT_PENDING_HEAD",
                     "This payment is not waiting for a Collection Head");
         }
-        collectionsService.assertCaseActionable(p.getCollectionCaseId());
+        collectionsService.assertMayApprove(p.getCollectionCaseId());
         long approver = actorStaffId();
         if (p.getRaisedBy() != null && p.getRaisedBy() == approver) {
             throw new BusinessException("SOD_VIOLATION",
@@ -187,7 +187,7 @@ public class CollectionPaymentService {
             throw new BusinessException("PAYMENT_NOT_PENDING_HEAD",
                     "This payment is not waiting for a Collection Head");
         }
-        collectionsService.assertCaseActionable(p.getCollectionCaseId());
+        collectionsService.assertMayApprove(p.getCollectionCaseId());
         if (remarks == null || remarks.isBlank()) {
             throw new BusinessException("REMARKS_REQUIRED",
                     "Say why you are rejecting this payment — the collections officer needs to act on it");
@@ -285,7 +285,16 @@ public class CollectionPaymentService {
         }
         Map<Long, LoanSummary> loans = loanDirectory.findLoans(mine.stream().map(CollectionPayment::getLoanId)
                 .filter(Objects::nonNull).distinct().toList());
-        return mine.stream().filter(p -> stageOf(loans.get(p.getLoanId())) == pinned).toList();
+        boolean agency = collectionsService.callerIsRecoveryAgency();
+        return mine.stream().filter(p -> stageOf(loans.get(p.getLoanId())) == pinned)
+                // The external agency: live loans only — a closed loan's customer is outside its book.
+                .filter(p -> !agency || isLive(loans.get(p.getLoanId())))
+                .toList();
+    }
+
+    private static boolean isLive(LoanSummary loan) {
+        return loan != null && loan.status() != null
+                && java.util.Set.of("ACTIVE", "OVERDUE", "IN_COLLECTIONS").contains(loan.status());
     }
 
     /** The live stage of a payment's loan (Collection up to DPD 7, Recovery from DPD 8). */

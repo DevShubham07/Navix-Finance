@@ -42,7 +42,8 @@ public class StaffService {
      */
     @Transactional
     public StaffResponse createStaff(CreateStaffRequest request) {
-        requireAdmin();
+        requireStaffManager();
+        requireManageableRole(request.role());
         String email = request.email().trim();
         if (staffUserRepository.findByEmail(email).isPresent()) {
             throw new BusinessException("EMAIL_TAKEN", "A staff account with this email already exists");
@@ -61,23 +62,27 @@ public class StaffService {
 
     @Transactional(readOnly = true)
     public List<StaffResponse> listStaff() {
-        requireAdmin();
+        requireStaffManager();
+        // The Recovery Head (external agency) sees their own team only.
+        boolean agency = isRecoveryHead();
         return staffUserRepository.findAll().stream()
+                .filter(s -> !agency || s.getRole() == StaffRole.RECOVERY_EXECUTIVE)
                 .map(StaffResponse::of)
                 .toList();
     }
 
     @Transactional(readOnly = true)
     public StaffResponse getStaff(Long id) {
-        requireAdmin();
-        return StaffResponse.of(requireStaff(id));
+        requireStaffManager();
+        return StaffResponse.of(requireManageable(id));
     }
 
     /** Update an existing staff member's role and status. */
     @Transactional
     public StaffResponse updateStaff(Long id, UpdateStaffRequest request) {
-        requireAdmin();
-        StaffUser staff = requireStaff(id);
+        requireStaffManager();
+        StaffUser staff = requireManageable(id);
+        requireManageableRole(request.role());
         guardSelfModify(staff, request.status(), request.role());
         StaffRole previousRole = staff.getRole();
         applyStatus(staff, request.status());
@@ -96,8 +101,8 @@ public class StaffService {
     /** Deactivate a staff member (status → {@link StaffStatus#DISABLED}); idempotent. */
     @Transactional
     public void disableStaff(Long id) {
-        requireAdmin();
-        StaffUser staff = requireStaff(id);
+        requireStaffManager();
+        StaffUser staff = requireManageable(id);
         guardSelfModify(staff, StaffStatus.DISABLED, staff.getRole());
         applyStatus(staff, StaffStatus.DISABLED);
         staffUserRepository.save(staff);
@@ -195,10 +200,34 @@ public class StaffService {
                 .orElseThrow(() -> new ResourceNotFoundException("StaffUser", String.valueOf(id)));
     }
 
-    /** Guard: only an ADMIN may manage staff accounts. */
-    private void requireAdmin() {
-        if (!"ADMIN".equals(ActorContext.get().role())) {
+    /**
+     * Guard: who may manage staff accounts — ADMIN (everyone), or the Recovery Head, the external recovery
+     * agency's manager, who may create and run only their own Recovery Executives.
+     */
+    private void requireStaffManager() {
+        String role = ActorContext.get().role();
+        if (!"ADMIN".equals(role) && !isRecoveryHead()) {
             throw new BusinessException("FORBIDDEN_ROLE", "This action requires role ADMIN");
         }
+    }
+
+    private static boolean isRecoveryHead() {
+        return StaffRole.RECOVERY_HEAD.name().equals(ActorContext.get().role());
+    }
+
+    /** A Recovery Head may only create, or set, the Recovery Executive role. */
+    private static void requireManageableRole(StaffRole role) {
+        if (isRecoveryHead() && role != StaffRole.RECOVERY_EXECUTIVE) {
+            throw new BusinessException("FORBIDDEN_ROLE", "A Recovery Head can only manage Recovery Executives");
+        }
+    }
+
+    /** The staff row, if the caller may manage it — for a Recovery Head only a Recovery Executive (else 404). */
+    private StaffUser requireManageable(Long id) {
+        StaffUser staff = requireStaff(id);
+        if (isRecoveryHead() && staff.getRole() != StaffRole.RECOVERY_EXECUTIVE) {
+            throw new ResourceNotFoundException("StaffUser", String.valueOf(id));
+        }
+        return staff;
     }
 }

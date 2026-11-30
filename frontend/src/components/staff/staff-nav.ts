@@ -110,9 +110,10 @@ export const NAV: NavGroup[] = [
       { label: "Dashboard", href: "/staff/dashboard", Icon: LayoutDashboard, hideFor: ["DSA"] },
       // No `perm`: the server scopes the roster (ADMIN → company, Head → team, else self), so
       // gating the route would only hide a page that already shows the caller their own numbers.
-      { label: "Staff performance", href: "/staff/performance", Icon: Gauge, hideFor: ["DSA"] },
+      { label: "Staff performance", href: "/staff/performance", Icon: Gauge, hideFor: ["DSA", "RECOVERY_HEAD", "RECOVERY_EXECUTIVE"] },
       // No `perm`: every staffer may read their own decision history (the server scopes it).
-      { label: "My decisions", href: "/staff/my-decisions", Icon: History, hideFor: ["DSA"] },
+      // The recovery agency (external) makes no lifecycle decisions and is firewalled from this page.
+      { label: "My decisions", href: "/staff/my-decisions", Icon: History, hideFor: ["DSA", "RECOVERY_HEAD", "RECOVERY_EXECUTIVE"] },
     ],
   },
   {
@@ -140,6 +141,8 @@ export const NAV: NavGroup[] = [
         Icon: Contact,
         perm: "customer:view",
         sub: SEGMENTS.map((seg) => ({ label: SEGMENT_LABEL[seg], seg })),
+        // The recovery agency's customer book is its live recovery cases only (server-scoped).
+        labelFor: { RECOVERY_HEAD: "Recovery customers", RECOVERY_EXECUTIVE: "My recovery customers" },
       },
       {
         label: "Unallocated customers",
@@ -191,12 +194,12 @@ export const NAV: NavGroup[] = [
       // Collection Executive can see settlements they proposed; approve stays PermissionGate-gated.
       // collections:overview lets the Admin working role read every settlement across the book
       // ("Total settlements") — read-only there; deciding still needs the Collection Head role.
-      { label: "Settlements", href: "/staff/collections/settlements", Icon: Handshake, perm: ["collections:interact", "collections:manage", "collections:overview"], labelFor: { ADMIN: "Total settlements", COLLECTION_HEAD: "Settlement approvals", COLLECTION_EXECUTIVE: "My settlements", RECOVERY_HEAD: "Recovery settlement approvals", RECOVERY_EXECUTIVE: "My settlements" } },
+      { label: "Settlements", href: "/staff/collections/settlements", Icon: Handshake, perm: ["collections:interact", "collections:manage", "collections:overview"], labelFor: { ADMIN: "Total settlements", COLLECTION_HEAD: "Settlement approvals", COLLECTION_EXECUTIVE: "My settlements", RECOVERY_HEAD: "Recovery settlements", RECOVERY_EXECUTIVE: "My settlements" } },
       // Refunds owed is a cross-book finance view, not case-scoped, so it follows the backend's own
       // COLLECTION_HEAD/ADMIN rule rather than collections:interact.
       // Deliberately NOT flag-gated: if digio-debit is switched off during an incident, the money already
       // taken is still owed back, and this register is the only record of it.
-      { label: "Refunds owed", href: "/staff/collections/refunds", Icon: HandCoins, perm: "collections:manage" },
+      { label: "Refunds owed", href: "/staff/collections/refunds", Icon: HandCoins, perm: "collections:manage", hideFor: ["RECOVERY_HEAD", "RECOVERY_EXECUTIVE"] },
     ],
   },
   {
@@ -226,6 +229,8 @@ export const NAV: NavGroup[] = [
     heading: "Team & settings",
     items: [
       { label: "Staff", href: "/staff/admin/staff", Icon: Users, perm: "staff:manage" },
+      // The Recovery Head (external agency) creates and runs their own Recovery Executives.
+      { label: "Recovery team", href: "/staff/recovery/team", Icon: Users, perm: "recovery:team" },
       { label: "DSA", href: "/staff/admin/dsa", Icon: Briefcase, perm: "staff:manage" },
       { label: "Invites", href: "/staff/admin/invites", Icon: Mail, perm: "staff:manage" },
       { label: "Provider API dashboard", href: "/staff/admin/api-dashboard", Icon: ListChecks, perm: "verification:retry" },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RECOVERY_START_DPD, canActOnStage, isRecoveryRole, stageOf, teamOf } from "./stage";
+import { RECOVERY_START_DPD, approverOf, canActOnStage, canApproveStage, isRecoveryRole, stageOf, teamOf } from "./stage";
 import { COLLECTION_BUCKETS } from "@/lib/collection-buckets";
 
 describe("Collection vs Recovery stage", () => {
@@ -34,5 +34,17 @@ describe("Collection vs Recovery stage", () => {
     expect(canActOnStage("ADMIN", "RECOVERY")).toBe(true);
     expect(canActOnStage("ACCOUNTANT", "RECOVERY")).toBe(true);
     expect(canActOnStage("COLLECTION_HEAD", undefined)).toBe(true);
+  });
+});
+
+describe("who approves money", () => {
+  it("Collection Head on collection loans, Admin on recovery loans, never the agency", () => {
+    expect(canApproveStage("COLLECTION_HEAD", "COLLECTION")).toBe(true);
+    expect(canApproveStage("COLLECTION_HEAD", "RECOVERY")).toBe(false);
+    expect(canApproveStage("ADMIN", "RECOVERY")).toBe(true);
+    expect(canApproveStage("ADMIN", "COLLECTION")).toBe(false);
+    expect(canApproveStage("RECOVERY_HEAD", "RECOVERY")).toBe(false);
+    expect(approverOf("RECOVERY")).toBe("Admin");
+    expect(approverOf("COLLECTION")).toBe("Collection Head");
   });
 });

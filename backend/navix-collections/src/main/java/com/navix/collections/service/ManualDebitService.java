@@ -29,7 +29,7 @@ public class ManualDebitService {
     private static final Set<String> ALLOWED = Set.of("COLLECTION_HEAD", "COLLECTION_EXECUTIVE",
             "RECOVERY_HEAD", "RECOVERY_EXECUTIVE", "ADMIN");
     /** The cross-book refund register is not case-scoped, so an executive does not get it. */
-    private static final Set<String> REGISTER_ALLOWED = Set.of("COLLECTION_HEAD", "RECOVERY_HEAD", "ADMIN");
+    private static final Set<String> REGISTER_ALLOWED = Set.of("COLLECTION_HEAD", "ADMIN");
     private static final String ALLOWED_MSG = "This action requires a Collection or Recovery role, or ADMIN";
 
     private final CollectionCaseRepository caseRepository;
@@ -77,7 +77,7 @@ public class ManualDebitService {
         CurrentActor actor = ActorContext.get();
         String role = actor == null ? null : actor.role();
         if (role == null || !REGISTER_ALLOWED.contains(role)) {
-            throw new BusinessException("FORBIDDEN_ROLE", "This action requires role COLLECTION_HEAD, RECOVERY_HEAD or ADMIN");
+            throw new BusinessException("FORBIDDEN_ROLE", "This action requires role COLLECTION_HEAD or ADMIN");
         }
         return debits.overpayments();
     }

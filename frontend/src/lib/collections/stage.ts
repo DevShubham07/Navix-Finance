@@ -46,6 +46,25 @@ export function canActOnStage(workingRole: StaffRole | undefined, stage: Collect
   return team == null || stage == null || team === stage;
 }
 
+/**
+ * Whether the WORKING role may DECIDE money (approve/reject a settlement, release a settlement payment)
+ * on a loan in `stage`: a Collection-stage loan → the Collection Head; a Recovery-stage loan → Admin
+ * only (the recovery agency is external). Mirrors the server's `assertMayApprove`
+ * (`RECOVERY_ADMIN_APPROVAL`). The Admin working role decides Recovery-stage money only — Collection-stage
+ * decisions stay with the Collection Head working role, as before.
+ */
+export function canApproveStage(workingRole: StaffRole | undefined, stage: CollectionStage | null | undefined): boolean {
+  const s = stage ?? "COLLECTION";
+  if (workingRole === "ADMIN") return s === "RECOVERY";
+  if (workingRole === "COLLECTION_HEAD") return s === "COLLECTION";
+  return false;
+}
+
+/** Who decides money on a loan in `stage`, for "Awaiting …" copy. */
+export function approverOf(stage: CollectionStage | null | undefined): string {
+  return stage === "RECOVERY" ? "Admin" : "Collection Head";
+}
+
 /** Why a button is missing on a row, for a tooltip/badge. */
 export function stageLockReason(stage: CollectionStage): string {
   return stage === "RECOVERY"

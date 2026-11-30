@@ -523,8 +523,37 @@ public class RepaymentService {
         }
         Loan loan = requireLoan(loanId);
         requireOwnLoanIfBorrower(loan, "Not your loan");
+        requireInRecoveryBookIfAgency(loan);
         return loan;
     }
+
+    /**
+     * The external recovery agency (real role RECOVERY_*) reads a loan only while it is in its book:
+     * LIVE and more than 7 days past due — for a Recovery Executive, also held by them. Anything else
+     * reads as not found. Field-injected so the hand-built test fixtures keep their constructor.
+     */
+    private void requireInRecoveryBookIfAgency(Loan loan) {
+        var actor = com.navix.common.security.ActorContext.get();
+        if (actor == null || !com.navix.common.collections.CollectionStage.isRecoveryRole(actor.role())) {
+            return;
+        }
+        Long officer = null;
+        if (com.navix.common.collections.CollectionStage.RECOVERY_EXECUTIVE.equals(actor.role())) {
+            try {
+                officer = Long.valueOf(actor.id());
+            } catch (RuntimeException e) {
+                officer = -1L;
+            }
+        }
+        java.util.Set<Long> book = collectionCaseDirectory == null ? java.util.Set.of()
+                : collectionCaseDirectory.recoveryBookLoanIds(officer);
+        if (!book.contains(loan.getId())) {
+            throw new ResourceNotFoundException("Loan", String.valueOf(loan.getId()));
+        }
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.navix.common.collections.CollectionCaseDirectory collectionCaseDirectory;
 
     private void requireOwnLoanIfBorrower(Loan loan) {
         requireOwnLoanIfBorrower(loan, "You can only record payments on your own loan");

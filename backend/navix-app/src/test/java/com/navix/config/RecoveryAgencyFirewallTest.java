@@ -1,0 +1,68 @@
+package com.navix.config;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.navix.common.security.ActorContext;
+import com.navix.common.security.CurrentActor;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockFilterChain;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+
+/** The external recovery agency's API allowlist. */
+class RecoveryAgencyFirewallTest {
+
+    @AfterEach
+    void tearDown() {
+        ActorContext.clear();
+    }
+
+    @Test
+    void theAgencyReachesItsWorkingAreas() {
+        for (String path : new String[] {"/api/collections/worklist/page", "/api/collections", "/api/dashboard/recovery",
+                "/api/customers/42", "/api/customers/page", "/api/applications/7/documents", "/api/applications",
+                "/api/loan/9/outstanding", "/api/staff/me", "/api/staff", "/api/staff/16", "/api/staff/invites",
+                "/api/staff/search", "/api/staff/skip-trace/customers/42", "/api/auth/staff/logout",
+                "/api/notifications", "/api/storage/presign-download", "/api/feature-flags"}) {
+            assertThat(RecoveryAgencyFirewall.allowed(path)).as(path).isTrue();
+        }
+    }
+
+    @Test
+    void everythingElseIsOutsideTheAgency() {
+        for (String path : new String[] {"/api/loans", "/api/loans/page", "/api/mandates", "/api/reports/x",
+                "/api/admin/blocklist", "/api/leads", "/api/staff/decisions", "/api/staff/bank-analysis/1",
+                "/api/staff/onboarding-waitlist", "/api/customer-messages", "/api/dashboard/snapshot",
+                "/api/dashboard/team", "/api/applications/credit-queue", "/api/applications/stats",
+                "/api/applications/credit-executives", "/api/customers/export", "/api/customers/collection-handover",
+                "/api/loan/payu-review", "/api/staff/abc", "/api/staffing", "/api/dsa/leads", "/api/referral/x"}) {
+            assertThat(RecoveryAgencyFirewall.allowed(path)).as(path).isFalse();
+        }
+    }
+
+    @Test
+    void refusesTheAgencyWith403AndLetsEveryoneElseThrough() throws Exception {
+        ActorContext.set(new CurrentActor("16", "Isha", "RECOVERY_EXECUTIVE"));
+        MockHttpServletResponse res = run("/api/loans/page");
+        assertThat(res.getStatus()).isEqualTo(403);
+        assertThat(res.getContentAsString()).contains("AGENCY_FORBIDDEN");
+
+        ActorContext.set(new CurrentActor("15", "Ravi", "RECOVERY_HEAD", "RECOVERY_EXECUTIVE"));
+        assertThat(run("/api/mandates").getStatus()).isEqualTo(403);
+        assertThat(run("/api/collections/worklist/page").getStatus()).isEqualTo(200);
+
+        // The firewall keys off the REAL role: an ADMIN working as Recovery Head is not the agency.
+        ActorContext.set(new CurrentActor("1", "Admin", "ADMIN", "RECOVERY_HEAD"));
+        assertThat(run("/api/loans/page").getStatus()).isEqualTo(200);
+        ActorContext.set(new CurrentActor("8", "Arjun", "COLLECTION_HEAD"));
+        assertThat(run("/api/mandates").getStatus()).isEqualTo(200);
+    }
+
+    private static MockHttpServletResponse run(String path) throws Exception {
+        MockHttpServletRequest req = new MockHttpServletRequest("GET", path);
+        MockHttpServletResponse res = new MockHttpServletResponse();
+        new RecoveryAgencyFirewall().doFilter(req, res, new MockFilterChain());
+        return res;
+    }
+}

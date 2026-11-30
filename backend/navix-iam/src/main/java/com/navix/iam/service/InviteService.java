@@ -1,5 +1,7 @@
 package com.navix.iam.service;
 
+import com.navix.iam.domain.StaffRole;
+
 import com.navix.common.exception.BusinessException;
 import com.navix.common.notification.event.StaffAccountEvent;
 import com.navix.common.security.ActorContext;
@@ -46,7 +48,9 @@ public class InviteService {
     @Transactional(readOnly = true)
     public List<InviteResponse> listInvites() {
         requireAdmin();
+        boolean agency = isRecoveryHead();
         return inviteRepository.findAll().stream()
+                .filter(i -> !agency || i.getRole() == StaffRole.RECOVERY_EXECUTIVE)
                 .sorted((a, b) -> Long.compare(
                         b.getId() == null ? 0 : b.getId(),
                         a.getId() == null ? 0 : a.getId()))
@@ -58,6 +62,18 @@ public class InviteService {
     @Transactional
     public InviteResponse createInvite(CreateInviteRequest request) {
         requireAdmin();
+        if (isRecoveryHead()) {
+            // The external agency's Head invites Recovery Executives and nothing else, and never onto an
+            // address that already belongs to another staff account (accepting an invite re-roles it).
+            if (request.role() != StaffRole.RECOVERY_EXECUTIVE) {
+                throw new BusinessException("FORBIDDEN_ROLE", "A Recovery Head can only invite Recovery Executives");
+            }
+            staffUserRepository.findByEmail(request.email())
+                    .filter(s -> s.getRole() != StaffRole.RECOVERY_EXECUTIVE)
+                    .ifPresent(s -> {
+                        throw new BusinessException("EMAIL_TAKEN", "A staff account with this email already exists");
+                    });
+        }
         StaffInvite invite = new StaffInvite();
         invite.setEmail(request.email());
         invite.setRole(request.role());
@@ -122,9 +138,16 @@ public class InviteService {
         return StaffResponse.of(saved);
     }
 
-    /** Guard: only an ADMIN may issue or list staff invites (accept stays open for the invitee). */
+    private static boolean isRecoveryHead() {
+        return StaffRole.RECOVERY_HEAD.name().equals(ActorContext.get().role());
+    }
+
+    /**
+     * Guard: who may issue or list staff invites (accept stays open for the invitee) — ADMIN, or the
+     * Recovery Head for their own Recovery Executives (the role is checked in {@link #createInvite}).
+     */
     private void requireAdmin() {
-        if (!"ADMIN".equals(ActorContext.get().role())) {
+        if (!"ADMIN".equals(ActorContext.get().role()) && !isRecoveryHead()) {
             throw new BusinessException("FORBIDDEN_ROLE", "This action requires role ADMIN");
         }
     }

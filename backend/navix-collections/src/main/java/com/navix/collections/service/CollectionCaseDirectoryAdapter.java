@@ -87,6 +87,20 @@ public class CollectionCaseDirectoryAdapter implements CollectionCaseDirectory {
 
     @Override
     @Transactional(readOnly = true)
+    public Set<Long> recoveryBookLoanIds(Long recoveryOfficerStaffId) {
+        return Set.copyOf(recoveryOfficerStaffId == null ? caseRepository.recoveryBookLoanIds()
+                : caseRepository.recoveryBookLoanIdsFor(recoveryOfficerStaffId));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Set<Long> recoveryBookCustomerIds(Long recoveryOfficerStaffId) {
+        return Set.copyOf(recoveryOfficerStaffId == null ? caseRepository.recoveryBookCustomerIds()
+                : caseRepository.recoveryBookCustomerIdsFor(recoveryOfficerStaffId));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public Set<Long> loanIdsInRecoveryAssignedTo(Long recoveryOfficerStaffId) {
         if (recoveryOfficerStaffId == null) {
             return Set.of();

@@ -164,7 +164,9 @@ function RoleQueues({ role, realRole, meId }: { role: StaffRole; realRole: Staff
   const showBothRepaymentPanels = role === "ACCOUNTANT";
   const showAwaitingRepayment = showBothRepaymentPanels || role === "COLLECTION_HEAD";
   // The Recovery desk mirrors the Collection desk; its lists are pinned server-side to DPD 8+.
-  const head = role === "COLLECTION_HEAD" || role === "RECOVERY_HEAD";
+  // Payment releases are the Collection Head's (Admin's on recovery loans, from the Settlements page);
+  // the external recovery agency never approves money.
+  const head = role === "COLLECTION_HEAD";
   const executive = role === "COLLECTION_EXECUTIVE" || role === "RECOVERY_EXECUTIVE";
 
   return (

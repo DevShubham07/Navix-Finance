@@ -134,6 +134,7 @@ public class CollectionsService {
         requireStaff();
         CollectionCase c = getCase(caseId);
         requireCaseOwnership(c);
+        requireAgencyReach(c);
         return buildDetail(c);
     }
 
@@ -164,6 +165,7 @@ public class CollectionsService {
         CollectionCase c = caseRepository.findFirstByLoanIdOrderByCreatedAtDesc(loanId)
                 .orElseThrow(() -> new ResourceNotFoundException("CollectionCase", "loan:" + loanId));
         requireCaseOwnership(c);
+        requireAgencyReach(c);
         return buildDetail(c);
     }
 
@@ -581,8 +583,12 @@ public class CollectionsService {
     @Transactional(readOnly = true)
     public List<LoanSummary> collectibleLoans(LocalDate asOf) {
         // Name, PAN, mobile, employer and salary for the whole live book, unscoped. No screen calls
-        // this any more; only the Head (and the demo seed, as ADMIN) may read it.
-        requireManager();
+        // this any more; only the Collection Head (and the demo seed, as ADMIN) may read it — never the
+        // external recovery agency, whose reach is the recovery book only.
+        String role = ActorContext.get().role();
+        if (!CollectionStage.COLLECTION_HEAD.equals(role) && !"ADMIN".equals(role)) {
+            throw new BusinessException("FORBIDDEN_ROLE", "This action requires role COLLECTION_HEAD or ADMIN");
+        }
         return loanDirectory.listCollectible(asOf);
     }
 
@@ -728,7 +734,10 @@ public class CollectionsService {
     public List<InteractionLog> listInteractions(UUID caseId) {
         // Read from the loan detail dialog by every non-DSA staff role; DSA never.
         requireCollectionsStaff();
-        caseRepository.findById(caseId).ifPresent(this::requireCaseOwnership);
+        caseRepository.findById(caseId).ifPresent(c -> {
+            requireCaseOwnership(c);
+            requireAgencyReach(c);
+        });
         return interactionRepository.findByCollectionCaseIdOrderByLoggedAtDesc(caseId);
     }
 
@@ -762,6 +771,25 @@ public class CollectionsService {
         }
     }
 
+    /**
+     * The external recovery agency (real role RECOVERY_*) reaches a case only while its loan is LIVE and
+     * in the recovery stage — once the loan closes (or for a loan never past DPD 7) the case is outside
+     * its book, so it reads as not found rather than leaking the borrower.
+     */
+    private void requireAgencyReach(CollectionCase c) {
+        if (!CollectionStage.isRecoveryRole(ActorContext.get().role())) return;
+        LoanSummary loan = c.getLoanId() == null ? null : loanDirectory.findLoan(c.getLoanId()).orElse(null);
+        if (loan == null || (loan.status() != null && TERMINAL_LOAN_STATUSES.contains(loan.status()))
+                || CollectionStage.of(dpd(loan)) != CollectionStage.RECOVERY) {
+            throw new ResourceNotFoundException("CollectionCase", String.valueOf(c.getId()));
+        }
+    }
+
+    /** True when the caller is the external recovery agency (real role) — its lists keep LIVE loans only. */
+    public boolean callerIsRecoveryAgency() {
+        return CollectionStage.isRecoveryRole(ActorContext.get().role());
+    }
+
     /** RECOVERY_STAGE / COLLECTION_STAGE when the caller's team does not own the case's live stage. */
     private void requireStageActionable(CollectionCase c) {
         CollectionStage.requireActionable(ActorContext.get().role(), dpdOfCase(c));
@@ -770,7 +798,9 @@ public class CollectionsService {
     /** For sibling services (settlements, payments): throws CASE_NOT_ASSIGNED when out of scope. */
     @Transactional(readOnly = true)
     public void assertCaseAccessible(UUID caseId) {
-        requireCaseOwnership(getCase(caseId));
+        CollectionCase c = getCase(caseId);
+        requireCaseOwnership(c);
+        requireAgencyReach(c);
     }
 
     /**
@@ -781,6 +811,7 @@ public class CollectionsService {
     public void assertCaseActionable(UUID caseId) {
         CollectionCase c = getCase(caseId);
         requireCaseOwnership(c);
+        requireAgencyReach(c);
         requireStageActionable(c);
     }
 
@@ -790,6 +821,21 @@ public class CollectionsService {
      */
     public CollectionStage pinnedStageOrNull() {
         return stageFilter(null);
+    }
+
+    /**
+     * Who may DECIDE money on a case (approve/reject a settlement, release a settlement payment): on a
+     * Collection-stage loan its Head (or ADMIN, after {@link #assertCaseActionable}); on a Recovery-stage
+     * loan ADMIN only — the recovery agency is external, so a discount or a payment release on the
+     * company's money is never its call. {@code RECOVERY_ADMIN_APPROVAL} otherwise.
+     */
+    @Transactional(readOnly = true)
+    public void assertMayApprove(UUID caseId) {
+        assertCaseActionable(caseId);
+        if (stageOfCase(caseId) == CollectionStage.RECOVERY && !"ADMIN".equals(ActorContext.get().role())) {
+            throw new BusinessException("RECOVERY_ADMIN_APPROVAL",
+                    "Settlements and payments on recovery loans are approved by Admin");
+        }
     }
 
     /** The live stage of a case's loan. */
