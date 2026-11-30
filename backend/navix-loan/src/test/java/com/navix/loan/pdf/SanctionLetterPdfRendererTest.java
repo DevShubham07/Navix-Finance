@@ -38,8 +38,8 @@ class SanctionLetterPdfRendererTest {
     }
 
     @Test
-    void namesTheLenderAndStatesTheAllInApr() throws Exception {
-        // ₹15,000 over 30 days, GST excluded: 13,500 after fee, total 19,500 → 6,000 / 13,500 × 365 / 30 = 540.7%.
+    void namesTheLenderAndStatesTheAnnualRateAndNinetyDayPenaltyCap() throws Exception {
+        // The KFS states the flat 365% p.a. interest rate (no fee-inclusive APR) and the 90-day penalty cap.
         SanctionLetterPdfRenderer.Facts f = new SanctionLetterPdfRenderer.Facts(
                 54L, "Asha Kumari", "AZKPQ3156X", "9811100948",
                 1_500_000L, 150_000L, 27_000L, 1_323_000L, 450_000L, 1_950_000L, 30,
@@ -48,11 +48,12 @@ class SanctionLetterPdfRendererTest {
 
         String text = allText(renderer.render(f)).replaceAll("\\s+", " ");
 
-        assertThat(text).contains("MLB Securities Private Limited", "14.00526", "540.7% per year", "excluding GST",
+        assertThat(text).contains("MLB Securities Private Limited", "14.00526", "Annual interest rate", "365% per annum (1% per day)",
+                "capped at 90 days",
                 "credit information companies", "Sanction of Personal Loan", "Conditions before disbursement",
                 "Total deductions from disbursal", "Rs 1,770", "9211331167");
         // The template's issuance control: never issue with placeholders or blank signature lines.
-        assertThat(text).doesNotContain("[", "____");
+        assertThat(text).doesNotContain("[", "____", "Annual Percentage Rate", "APR", "capped at 30 days");
     }
 
     @Test

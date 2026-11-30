@@ -8,6 +8,7 @@ import { PaymentProofLink } from "@/components/ui/payment-proof-link";
 import { InfoRow } from "@/components/borrower/summary";
 import { LoanLetters } from "@/components/borrower/loan-letters";
 import {
+  loanPenaltyCapDays,
   borrowerApi,
   paiseToINR,
   type PaymentView,
@@ -110,7 +111,7 @@ export function LoanDetailBody({
         <InfoRow label="Interest (1%/day over tenure)" value={paiseToINR(scheduledInterestPaise)} />
         {overdue && (
           <InfoRow
-            label="Late penalty (2%/day, cap 30d)"
+            label={`Late penalty (2%/day, cap ${loanPenaltyCapDays(loan)}d)`}
             value={<span className="text-error-600">{paiseToINR(penaltyPaise)}</span>}
           />
         )}

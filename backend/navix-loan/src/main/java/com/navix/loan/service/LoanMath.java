@@ -41,8 +41,16 @@ public class LoanMath {
     /** Late penalty per day past due: 2% of principal. */
     public static final BigDecimal LATE_PENALTY_RATE = new BigDecimal("0.02");
 
-    /** Late penalty accrues for at most this many days, then collections. */
-    public static final int LATE_PENALTY_CAP_DAYS = 30;
+    /**
+     * Late penalty accrues for at most this many days, for loans disbursed <b>from now on</b> (V110).
+     * Stamped onto {@code loan.penalty_cap_days} at disbursal; the pricing reads the row, never this
+     * constant, so a loan that was already overdue when the cap moved keeps the 30 days it accrued
+     * under ({@link #LEGACY_LATE_PENALTY_CAP_DAYS}).
+     */
+    public static final int LATE_PENALTY_CAP_DAYS = 90;
+
+    /** The cap every loan carried before V110; loans already overdue or closed then keep it. */
+    public static final int LEGACY_LATE_PENALTY_CAP_DAYS = 30;
 
     /** Instant-loan ceiling: the 25%-of-salary limit never exceeds ₹10,00,000 = 100,000,000 paise. */
     public static final long MAX_INSTANT_LOAN_PAISE = 100_000_000L;
@@ -126,11 +134,20 @@ public class LoanMath {
     }
 
     /**
-     * Late penalty for {@code daysLate} = round(principal × 2%/day × min(daysLate, 30)).
-     * Non-positive {@code daysLate} yields 0.
+     * Late penalty for {@code daysLate} under the current cap ({@link #LATE_PENALTY_CAP_DAYS}).
+     * Pricing an existing loan goes through {@link #latePenaltyPaise(long, int, int)} with the loan's
+     * own {@code penalty_cap_days}.
      */
     public long latePenaltyPaise(long principalPaise, int daysLate) {
-        int cappedDays = Math.min(Math.max(0, daysLate), LATE_PENALTY_CAP_DAYS);
+        return latePenaltyPaise(principalPaise, daysLate, LATE_PENALTY_CAP_DAYS);
+    }
+
+    /**
+     * Late penalty for {@code daysLate} = round(principal × 2%/day × min(daysLate, capDays)).
+     * Non-positive {@code daysLate} yields 0.
+     */
+    public long latePenaltyPaise(long principalPaise, int daysLate, int capDays) {
+        int cappedDays = Math.min(Math.max(0, daysLate), Math.max(0, capDays));
         return roundPaise(BigDecimal.valueOf(principalPaise)
                 .multiply(LATE_PENALTY_RATE)
                 .multiply(BigDecimal.valueOf(cappedDays)));
@@ -167,8 +184,14 @@ public class LoanMath {
      * @return remaining amount owed in paise (never negative)
      */
     public long outstandingPaise(long principalPaise, int daysHeld, int daysLate, long paymentsPaise) {
+        return outstandingPaise(principalPaise, daysHeld, daysLate, paymentsPaise, LATE_PENALTY_CAP_DAYS);
+    }
+
+    /** {@link #outstandingPaise(long, int, int, long)} with the loan's own penalty cap (V110). */
+    public long outstandingPaise(long principalPaise, int daysHeld, int daysLate, long paymentsPaise,
+                                 int penaltyCapDays) {
         long gross = totalRepayablePaise(principalPaise, daysHeld)
-                + latePenaltyPaise(principalPaise, daysLate);
+                + latePenaltyPaise(principalPaise, daysLate, penaltyCapDays);
         return Math.max(0L, gross - paymentsPaise);
     }
 

@@ -107,7 +107,7 @@ export function BusinessSnapshot(props: DashTabProps) {
               ["Net receivable", "violet", Receipt, pos.receivablePaise, "POSITION_RECEIVABLE", "Principal + interest so far",
                 "What customers owe before late fees: the loan amount plus 1% a day interest from disbursal to the due date (plus 1 grace day on older loans). Interest stops there; late fees take over."],
               ["Total penalty", "red", TriangleAlert, pos.penaltyPaise, "POSITION_PENALTY", "Late fees",
-                "2% a day on the loan amount once a loan is past its due date (and its grace day, on older loans), capped at 30 days."],
+                "2% a day on the loan amount once a loan is past its due date (and its grace day, on older loans), capped at 90 days (30 on loans already overdue on 30 Nov 2026)."],
               ["Net received", "emerald", CheckCircle2, pos.receivedPaise, "POSITION_RECEIVED", "Repayments verified",
                 "Money customers have paid back on these loans and the accountant has verified, whenever it was paid."],
               ["Outstanding", "orange", Hourglass, pos.pendingPaise, "POSITION_PENDING",

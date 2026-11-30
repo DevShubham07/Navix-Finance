@@ -572,6 +572,24 @@ class RepaymentServiceTest {
         assertThat(b.penaltyPaise()).isEqualTo(600_000L); // 2% × ₹10,000 × 30
     }
 
+    /** A loan disbursed under the V110 policy accrues penalty for up to 90 days, not 30. */
+    @Test
+    void breakdownHonoursTheLoansOwnNinetyDayCap() {
+        Loan loan = activeLoan();
+        loan.setPenaltyCapDays(LoanMath.LATE_PENALTY_CAP_DAYS);
+        when(loanRepository.findById(1L)).thenReturn(Optional.of(loan));
+        when(paymentRepository.sumAmountByLoanIdAndStatus(eq(1L), eq(PaymentStatus.VERIFIED))).thenReturn(0L);
+
+        int grace = loan.getGraceDays();
+        var mid = repaymentService.outstandingBreakdownAsOf(1L, DUE.plusDays(60 + grace));
+        assertThat(mid.penaltyDays()).isEqualTo(60);
+        assertThat(mid.penaltyPaise()).isEqualTo(1_200_000L); // 2% × ₹10,000 × 60
+
+        var past = repaymentService.outstandingBreakdownAsOf(1L, DUE.plusDays(150));
+        assertThat(past.penaltyDays()).isEqualTo(90);
+        assertThat(past.penaltyPaise()).isEqualTo(1_800_000L); // 2% × ₹10,000 × 90
+    }
+
     @Test
     void approvedSettlementCapsOutstanding() {
         when(loanRepository.findById(1L)).thenReturn(Optional.of(activeLoan()));

@@ -418,6 +418,9 @@ export interface LoanView {
   /** Penalty-free days after the due date this loan was written with (1 on legacy loans, 0 on new ones).
    *  Optional: an older backend omits it, and a missing value reads as 1 (`loanGraceDays`). */
   graceDays?: number;
+  /** Days the 2%/day late penalty accrues for at most on this loan: 90 since V110, 30 on loans that were
+   *  already overdue or closed then. Optional: an older backend omits it (reads as 30, `loanPenaltyCapDays`). */
+  penaltyCapDays?: number;
   /** First day the NOC e-mail may go out — two days after closure (V106). Null when open or closed before V106. */
   nocDueOn?: string | null;
   /** When the NOC e-mail was sent. Null until then. */
@@ -428,6 +431,10 @@ export interface LoanView {
 
 /** The loan's grace days, defaulting to the legacy 1 when the backend did not send the field. */
 export const loanGraceDays = (loan: { graceDays?: number } | null | undefined) => loan?.graceDays ?? 1;
+
+/** The loan's late-penalty cap, defaulting to the legacy 30 when the backend did not send the field. */
+export const loanPenaltyCapDays = (loan: { penaltyCapDays?: number } | null | undefined) =>
+  loan?.penaltyCapDays ?? 30;
 
 /**
  * The three balances the repay screen quotes together: as of the requested day, on the salary day
@@ -454,7 +461,7 @@ export interface OutstandingView {
   penaltyPaise?: number;
   verifiedPaise?: number;
   /** The day counts those amounts were charged over — interest capped at the tenure, penalty net
-   *  of the loan's grace days and capped at 30 — so the UI can show "1%/day × 27 days". */
+   *  of the loan's grace days and capped at its `penaltyCapDays` (90, legacy 30) — so the UI can show "1%/day × 27 days". */
   interestDays?: number;
   penaltyDays?: number;
 }

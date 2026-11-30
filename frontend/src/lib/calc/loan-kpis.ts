@@ -7,6 +7,7 @@ import { daysBetween, dpdBucket } from "@/lib/calc/loan-math";
 import { isoDayToLocalDate } from "@/lib/customers/customer-360";
 import type { DpdBucket, LoanView, PaymentView } from "@/lib/api/applications";
 
+/** The legacy cap; pass the loan's own `penaltyCapDays` (90 since V110) to `penaltyHeadroom`. */
 export const LATE_PENALTY_CAP_DAYS = 30;
 
 export function ordinal(n: number): string {
@@ -32,13 +33,14 @@ export function dpdDays(loan: Pick<LoanView, "dueDate" | "closedOn" | "status">,
 export const bucketOf = (dpd: number): DpdBucket => dpdBucket(dpd);
 
 /**
- * Penalty days used (of the 30-day cap) and the penalty that can still accrue.
+ * Penalty days used (of the loan's cap — 30 on legacy loans, 90 since V110) and the penalty that can
+ * still accrue.
  * Penalty is 2%/day of principal, so remaining = principal * 2 * remainingDays / 100; paise stay
  * integral except for sub-paise remainders, hence Math.round.
  */
-export function penaltyHeadroom(principalPaise: number, penaltyDays: number) {
-  const used = Math.min(Math.max(0, penaltyDays), LATE_PENALTY_CAP_DAYS);
-  const remainingDays = LATE_PENALTY_CAP_DAYS - used;
+export function penaltyHeadroom(principalPaise: number, penaltyDays: number, capDays: number = LATE_PENALTY_CAP_DAYS) {
+  const used = Math.min(Math.max(0, penaltyDays), capDays);
+  const remainingDays = capDays - used;
   return { used, remainingDays, remainingPaise: Math.round((principalPaise * 2 * remainingDays) / 100) };
 }
 

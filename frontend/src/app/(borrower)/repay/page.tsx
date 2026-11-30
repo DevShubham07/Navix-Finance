@@ -12,6 +12,7 @@ import { PaymentHelp } from "@/components/borrower/payment-help";
 import { useMounted } from "@/hooks/use-mounted";
 import { useLiveApplication } from "@/lib/api/live-journey";
 import {
+  loanPenaltyCapDays,
   borrowerApi,
   paymentSettingsApi,
   storageApi,
@@ -435,7 +436,7 @@ export default function RepayPage() {
           )}
           {overdue && (
             <p className="mt-3 flex items-start gap-2 text-xs text-error-600">
-              <AlertTriangle size={14} className="mt-0.5 flex-shrink-0" /> A late penalty (2%/day, capped 30 days)
+              <AlertTriangle size={14} className="mt-0.5 flex-shrink-0" /> A late penalty (2%/day, capped {loanPenaltyCapDays(loan)} days)
               is accruing. Clear it soon to stop the clock.
             </p>
           )}

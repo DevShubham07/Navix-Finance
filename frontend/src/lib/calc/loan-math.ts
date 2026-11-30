@@ -22,8 +22,9 @@ export const GST_RATE = 0.18;
 export const DAILY_INTEREST_RATE = 0.01;
 /** Late penalty per day after the due date. */
 export const LATE_PENALTY_RATE = 0.02;
-/** Maximum days the late penalty accrues before collections. */
-export const LATE_PENALTY_CAP_DAYS = 30;
+/** Maximum days the late penalty accrues, for loans disbursed since V110 (mirrors LoanMath). Older
+ *  overdue/closed loans keep 30 — the server sends each loan's own `penaltyCapDays`. */
+export const LATE_PENALTY_CAP_DAYS = 90;
 /** Flat instant-loan ceiling: ₹10,00,000 (salary no longer caps the amount). */
 export const MAX_INSTANT_LOAN_AMOUNT = 1_000_000;
 
@@ -62,9 +63,9 @@ export function totalRepayable(amount: number, days: number): number {
   return inr(amount + dailyInterest(amount, days));
 }
 
-/** Late penalty accrued for `daysLate`, capped at 30 days. */
-export function latePenalty(amount: number, daysLate: number): number {
-  const cappedDays = Math.min(Math.max(0, daysLate), LATE_PENALTY_CAP_DAYS);
+/** Late penalty accrued for `daysLate`, capped at `capDays` (default: the current 90-day cap). */
+export function latePenalty(amount: number, daysLate: number, capDays: number = LATE_PENALTY_CAP_DAYS): number {
+  const cappedDays = Math.min(Math.max(0, daysLate), Math.max(0, capDays));
   return inr(amount * LATE_PENALTY_RATE * cappedDays);
 }
 

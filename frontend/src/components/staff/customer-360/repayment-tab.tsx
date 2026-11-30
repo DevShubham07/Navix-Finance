@@ -31,6 +31,7 @@ import { formatApiError } from "@/lib/api/errors";
 import { isoDayToLocalDate, istCalendarToday } from "@/lib/customers/customer-360";
 import { formatDate } from "@/lib/utils";
 import {
+  loanPenaltyCapDays,
   paiseToINR,
   staffApi,
   type LoanView,
@@ -337,7 +338,7 @@ function BusinessFigures({
   // A closed loan stops at closedOn; the server case dpd runs to today.
   const dpd = loan.closedOn ? dpdDays(loan, istCalendarToday()) : (col.case?.dpd ?? dpdDays(loan, istCalendarToday()));
   const bucket = (loan.closedOn ? null : col.case?.bucket) ?? (dpd != null ? bucketOf(dpd) : null);
-  const head = penaltyHeadroom(loan.principalPaise, outstanding?.penaltyDays ?? 0);
+  const head = penaltyHeadroom(loan.principalPaise, outstanding?.penaltyDays ?? 0, loanPenaltyCapDays(loan));
   const last = lastVerifiedPayment(payments, loan.id);
   const collected = ledger.rows.find((r) => r.key === "total")!.receivedPaise;
   const pct = collectedPct(collected, loan.totalRepayablePaise);
@@ -351,7 +352,7 @@ function BusinessFigures({
         <Field label="DPD" keyLabel tone={dpd != null && dpd > 0 ? "error" : "ink"} caption={bucket ? COLLECTION_BUCKETS.find((b) => b.bucket === bucket)?.label : undefined}>
           {dpd != null ? `${dpd} ${dpd === 1 ? "day" : "days"}` : null}
         </Field>
-        <Field label="Penalty days used" tone={head.used > 0 ? "error" : "ink"} caption="of the 30-day cap">{`${head.used} / 30`}</Field>
+        <Field label="Penalty days used" tone={head.used > 0 ? "error" : "ink"} caption={`of the ${head.used + head.remainingDays}-day cap`}>{`${head.used} / ${head.used + head.remainingDays}`}</Field>
         <Field label="Penalty headroom" tone={!closed && (ledger.isOverdue || head.used > 0) && head.remainingPaise > 0 ? "error" : "ink"} caption={closed ? undefined : `${head.remainingDays} days left × 2%`}>{closed ? null : paiseToINR(head.remainingPaise)}</Field>
         <Field label={ledger.isOverdue ? "Days overdue" : "Days to due"} tone={ledger.isOverdue ? "error" : "ink"}>
           {ledger.daysToDue == null ? null : ledger.isOverdue ? `${ledger.daysOverdue} days` : `${ledger.daysToDue} days`}

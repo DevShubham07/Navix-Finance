@@ -1,6 +1,6 @@
 /**
  * Collections domain types. Loans enter collections after the late-penalty
- * window (2%/day capped at 30 days) lapses.
+ * window (2%/day capped at the loan's penalty cap, 90 days or a legacy 30) lapses.
  */
 
 export type DpdBucket =

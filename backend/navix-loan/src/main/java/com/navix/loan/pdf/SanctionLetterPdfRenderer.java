@@ -13,11 +13,10 @@ import com.lowagie.text.pdf.PdfPCell;
 import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
 import com.lowagie.text.pdf.draw.LineSeparator;
+import com.navix.loan.service.LoanMath;
 import java.awt.Color;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.text.NumberFormat;
 import java.time.LocalDate;
 import java.time.Instant;
@@ -175,7 +174,7 @@ public class SanctionLetterPdfRenderer {
                     {"Tenure", f.tenureDays() + " days"},
                     {"Interest rate and calculation method",
                             "1% per day on the principal, simple interest, for the actual days held"},
-                    {"Annual Percentage Rate (APR)", apr(f)},
+                    {"Annual interest rate", "365% per annum (1% per day)"},
                     {"Processing fee (excluding GST)", rs(f.processingFeePaise())},
                     {"GST on processing fee (18%)", rs(f.gstPaise())},
                     {"Other charges", "None"},
@@ -186,7 +185,8 @@ public class SanctionLetterPdfRenderer {
                     {"Repayment frequency / instalments", "Single repayment (1 instalment)"},
                     {"Repayment due date", date(f.repaymentDate())},
                     {"Late / penal charges",
-                            "2% per day on the principal from the day after the due date, capped at 30 days"},
+                            "2% per day on the principal from the day after the due date, capped at "
+                                    + LoanMath.LATE_PENALTY_CAP_DAYS + " days"},
                     {"Prepayment / foreclosure", "Allowed at any time at no charge"},
                     {"Authorised repayment method",
                             "Only via the Repay page in your DhanBoost account, or an e-mandate you authorise"},
@@ -213,7 +213,8 @@ public class SanctionLetterPdfRenderer {
                             + "advance is held. Interest is charged only to the day you pay, so repaying early "
                             + "reduces what you owe.",
                     "If the advance is not repaid by the repayment date, a late penalty of 2% per day on "
-                            + "the principal applies from the day after the date shown above, capped at 30 days.",
+                            + "the principal applies from the day after the date shown above, capped at "
+                            + LoanMath.LATE_PENALTY_CAP_DAYS + " days.",
                     "Information about this loan, including any late payment or default, may be reported by "
                             + "the lender to credit information companies. Late payment can lower your credit "
                             + "score, which those companies calculate.",
@@ -272,19 +273,6 @@ public class SanctionLetterPdfRenderer {
         } catch (DocumentException | IOException e) {
             throw new IllegalStateException("Failed to render sanction-letter PDF", e);
         }
-    }
-
-    /** Interest plus processing fee on the principal less that fee, annualised. GST is excluded. */
-    private static String apr(Facts f) {
-        long netOfFee = f.netDisbursedPaise() + f.gstPaise();
-        if (netOfFee <= 0 || f.tenureDays() <= 0) {
-            return "—";
-        }
-        BigDecimal percent = BigDecimal.valueOf(f.totalRepayablePaise() - netOfFee)
-                .multiply(BigDecimal.valueOf(36_500))
-                .divide(BigDecimal.valueOf(netOfFee).multiply(BigDecimal.valueOf(f.tenureDays())),
-                        1, RoundingMode.HALF_UP);
-        return percent.toPlainString() + "% per year, including fee, excluding GST";
     }
 
     private PdfPTable signatureBlock(long applicationId, byte[] signaturePng,

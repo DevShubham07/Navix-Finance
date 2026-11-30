@@ -68,6 +68,8 @@ public final class LoanDtos {
             LocalDate closedOn,
             /** Penalty-free days after the due date this loan was written with (1 on legacy loans, V90). */
             int graceDays,
+            /** Days the late penalty accrues for at most on this loan (30 legacy, 90 since V110). */
+            int penaltyCapDays,
             /** First day the NOC e-mail may go out (V106); null for an open loan or one closed before V106. */
             LocalDate nocDueOn,
             /** When the NOC e-mail was dispatched (V106); null until then. */
@@ -89,7 +91,7 @@ public final class LoanDtos {
                     l.getGst(), l.getNetDisbursed(), l.getDailyInterestRate(), l.getDisbursedOn(),
                     l.getDueDate(), l.getTotalRepayable(), outstandingPaise, status,
                     l.getDisbursalTxnRef(), l.getClosedOn(), l.getGraceDays(),
-                    l.getNocDueOn(), l.getNocSentAt(), l.getNocHoldReason());
+                    l.getPenaltyCapDays(), l.getNocDueOn(), l.getNocSentAt(), l.getNocHoldReason());
         }
     }
 
@@ -154,7 +156,7 @@ public final class LoanDtos {
      * settlement caps the figure, these components may sum to more than {@code outstandingPaise}.
      *
      * <p>{@code interestDays} / {@code penaltyDays} are the day counts those amounts were charged
-     * over (interest capped at tenure plus the loan's grace days; penalty starts after grace and is capped at 30), so the
+     * over (interest capped at tenure plus the loan's grace days; penalty starts after grace and is capped at the loan's penaltyCapDays), so the
      * UI can show the working — "1%/day × 27 days" — instead of a bare rupee figure.
      */
     public record OutstandingView(Long loanId, LocalDate asOf, long outstandingPaise,

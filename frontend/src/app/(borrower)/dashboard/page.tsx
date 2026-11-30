@@ -17,6 +17,7 @@ import {
   hasOffer,
 } from "@/lib/api/live-journey";
 import {
+  loanPenaltyCapDays,
   borrowerApi,
   paiseToINR,
   statusLabel,
@@ -138,6 +139,7 @@ export default function DashboardPage() {
               principal={loan.principalPaise / 100}
               repaid={repaidRupees}
               dueISO={loan.dueDate ?? new Date().toISOString()}
+              penaltyCapDays={loanPenaltyCapDays(loan)}
               onViewDetails={() => setDetailsLoanId(loan.id)}
             />
           ) : closed ? (
@@ -395,10 +397,11 @@ function StatusChip({ status }: { status: BorrowerStatus }) {
 }
 
 function LoanCard({
-  status, total, outstanding, penalty, principal, repaid, dueISO, onViewDetails,
+  status, total, outstanding, penalty, principal, repaid, dueISO, penaltyCapDays, onViewDetails,
 }: {
   status: BorrowerStatus;
   total: number; outstanding: number; penalty: number; principal: number; repaid: number; dueISO: string;
+  penaltyCapDays: number;
   onViewDetails?: () => void;
 }) {
   const pct = total > 0 ? Math.min(100, Math.round((repaid / total) * 100)) : 0;
@@ -430,7 +433,7 @@ function LoanCard({
         <div className="font-serif text-3xl font-bold text-navy sm:text-4xl">{formatINR0(outstanding)}</div>
         {penalty > 0 && (
           <div className="mt-1 flex items-center gap-1.5 text-sm font-semibold text-error-600">
-            <AlertTriangle size={14} /> Includes {formatINR0(penalty)} late penalty (2%/day, cap 30d)
+            <AlertTriangle size={14} /> Includes {formatINR0(penalty)} late penalty (2%/day, cap {penaltyCapDays}d)
           </div>
         )}
 

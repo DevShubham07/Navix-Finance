@@ -6,7 +6,7 @@
  *  - up-front 10% processing fee + 18% GST on the fee
  *  - 1%/day interest, prepay anytime with no penalty
  *  - single repayment on salary day
- *  - late penalty 2%/day capped at 30 days, then collections
+ *  - late penalty 2%/day capped at 90 days (30 on pre-V110 overdue loans), then collections
  */
 
 export type LoanStatus =

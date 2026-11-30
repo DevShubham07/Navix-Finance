@@ -71,7 +71,7 @@ paise**, rounded HALF_UP.
 | Interest | **1%/day** on principal, for the days actually held (prepay = pay less) |
 | Due date | the borrower's salary credit date, the **latest** one ≤ **40 days** after disbursal |
 | Grace | per loan (`loan.grace_days`); **0** for everything disbursed/not-yet-due since V91 |
-| Late penalty | **2%/day** on principal, **capped at 30 days** |
+| Late penalty | **2%/day** on principal, capped per loan (`loan.penalty_cap_days`): **90 days** since V110; loans already overdue/closed on 2026-11-30 keep **30** |
 | Repayment | one installment — manual UPI/bank + proof, PayU checkout (flagged), or NACH debit (flagged) |
 
 Borrower **receives** `principal − fee − GST` and **repays** `principal + interest` (+ penalty if
@@ -134,7 +134,7 @@ backend/                       Spring Boot, Maven multi-module (com.navix)
   navix-onboarding/, navix-kyc/ legacy; their routes are denyAll in SecurityConfig — do not build on them
   navix-app/                   ★ the only bootable module: auth, SecurityConfig, JwtAuthFilter, schedulers,
                                dashboard, reports, search, skip trace, BSA, provider workbench, Flyway
-    src/main/resources/db/migration/   V1..V109 (the real schema)
+    src/main/resources/db/migration/   V1..V110 (the real schema)
   (navix-disbursement/ is a dead directory — only a stale target/, not in the pom)
 frontend/src/
   app/(marketing)/             public site — raw-HTML pages from _content/*.ts + marketing-scripts.tsx
@@ -541,7 +541,7 @@ carry ⓘ info-tooltips (`components/ui/tooltip.tsx`).
 ## 9. Loan math (`navix-loan/.../LoanMath.java`, mirrored in `frontend/src/lib/calc/loan-math.ts`)
 
 Integer paise (`long`), `BigDecimal` rates, `HALF_UP`. Constants: `PROCESSING_FEE_RATE=0.10`,
-`GST_RATE=0.18`, `DAILY_INTEREST_RATE=0.01`, `LATE_PENALTY_RATE=0.02`, `LATE_PENALTY_CAP_DAYS=30`,
+`GST_RATE=0.18`, `DAILY_INTEREST_RATE=0.01`, `LATE_PENALTY_RATE=0.02`, `LATE_PENALTY_CAP_DAYS=90` (stamped on `loan.penalty_cap_days` at disbursal; legacy rows 30),
 `LIMIT_PCT_OF_SALARY=0.25`, `LIMIT_ROUNDING_PAISE=10_000`, `MIN_LOAN_PAISE=100_000`,
 `MAX_INSTANT_LOAN_PAISE=100_000_000`, `MAX_TERM_DAYS=40`, `SALARY_GRACE_DAYS=0`.
 
@@ -557,7 +557,7 @@ Integer paise (`long`), `BigDecimal` rates, `HALF_UP`. Constants: `PROCESSING_FE
   the credit queue (`REBORROW_CREDIT_REVIEW`) instead of auto-sanction. Never shifted silently; files
   sanctioned before this rule keep their signed date, and the disbursal fallback is unchanged.
 - **Outstanding is compute-on-read** (`RepaymentService.breakdown`): `days = DAYS.between(disbursedOn,
-  asOf)`; interest on `min(days, tenure + grace)`; penalty on `min(max(0, dpd − grace), 30)` days;
+  asOf)`; interest on `min(days, tenure + grace)`; penalty on `min(max(0, dpd − grace), loan.penalty_cap_days)` days;
   minus Σ VERIFIED payments; capped by an approved settlement. This one figure is used everywhere
   (`/api/loan/{id}`, `/outstanding`, collections, reports). `loan.outstanding` is only a cache; a
   loan closes only when this balance hits 0.
@@ -571,7 +571,7 @@ capped at 27 days + 5 penalty days (₹1,000) → ₹13,700. Prepaid on 2026-06-
 
 ## 10. Data model & migrations
 
-Flyway migrations live in **`backend/navix-app/src/main/resources/db/migration/`** — **V1..V109**,
+Flyway migrations live in **`backend/navix-app/src/main/resources/db/migration/`** — **V1..V110**,
 contiguous, applied on boot. Each file's header comment explains *why*; the index is
 [`docs/MIGRATIONS.md`](docs/MIGRATIONS.md).
 

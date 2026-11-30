@@ -21,6 +21,7 @@ describe("loan-kpis", () => {
   it("penalty headroom in paise", () => {
     expect(penaltyHeadroom(1_000_000, 3)).toEqual({ used: 3, remainingDays: 27, remainingPaise: 540_000 });
     expect(penaltyHeadroom(1_000_000, 45)).toEqual({ used: 30, remainingDays: 0, remainingPaise: 0 });
+    expect(penaltyHeadroom(1_000_000, 45, 90)).toEqual({ used: 45, remainingDays: 45, remainingPaise: 900_000 });
   });
   it("last verified payment ignores pending and other loans", () => {
     const p = (id: number, status: string, paidOn: string, loanId = 1) => ({ id, status, paidOn, loanId, amountPaise: 1 }) as PaymentView;

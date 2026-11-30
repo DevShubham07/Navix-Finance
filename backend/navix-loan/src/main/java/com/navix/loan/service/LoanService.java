@@ -73,6 +73,7 @@ public class LoanService {
         loan.setDisbursedOn(disbursed);
         loan.setDueDate(dueDate);
         loan.setGraceDays(LoanMath.SALARY_GRACE_DAYS);
+        loan.setPenaltyCapDays(LoanMath.LATE_PENALTY_CAP_DAYS);
         long total = loanMath.totalRepayablePaise(principal, tenureDays);
         loan.setTotalRepayable(total);
         loan.setOutstanding(total);
