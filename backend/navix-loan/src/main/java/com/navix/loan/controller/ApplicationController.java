@@ -540,7 +540,7 @@ public class ApplicationController {
             throw new BusinessException("FORBIDDEN_ROLE",
                     "This action requires a Collection or Recovery role, DISBURSEMENT_HEAD or ADMIN");
         }
-        assertMandateVisible(id);
+        assertMandateActionable(id);
         return ApiResponse.ok(java.util.Map.of("link", mandateService.invite(id)));
     }
 
@@ -585,7 +585,7 @@ public class ApplicationController {
             throw new BusinessException("FORBIDDEN_ROLE",
                     "This action requires role COLLECTION_HEAD, RECOVERY_HEAD, DISBURSEMENT_HEAD or ADMIN");
         }
-        assertMandateVisible(id);
+        assertMandateActionable(id);
         return ApiResponse.ok(mandateService.cancel(id, mandateId,
                 req != null && Boolean.TRUE.equals(req.withdrawLocally())));
     }
@@ -602,7 +602,7 @@ public class ApplicationController {
             throw new BusinessException("FORBIDDEN_ROLE",
                     "This action requires role COLLECTION_HEAD, RECOVERY_HEAD, DISBURSEMENT_HEAD or ADMIN");
         }
-        assertMandateVisible(id);
+        assertMandateActionable(id);
         com.navix.loan.service.MandateService.CancelReason reason;
         try {
             reason = req == null || req.reason() == null ? null
@@ -626,7 +626,7 @@ public class ApplicationController {
             throw new BusinessException("FORBIDDEN_ROLE",
                     "This action requires role COLLECTION_HEAD, RECOVERY_HEAD, DISBURSEMENT_HEAD or ADMIN");
         }
-        assertMandateVisible(id);
+        assertMandateActionable(id);
         return ApiResponse.ok(mandateService.changeAccount(id, req == null ? null : req.accountNumber(),
                 req == null ? null : req.ifsc(), req == null ? null : req.notes()));
     }
@@ -634,6 +634,26 @@ public class ApplicationController {
     /** 404 when the application's customer is outside the caller's customer book. */
     private void assertMandateVisible(Long id) {
         customerService.assertVisible(flow.customerIdOf(id));
+    }
+
+    /**
+     * The WRITE twin of {@link #assertMandateVisible}: also refuses a Collection/Recovery desk role acting on
+     * the other team's stage ({@code RECOVERY_STAGE} / {@code COLLECTION_STAGE}) — the same rule settlements,
+     * payments and debits enforce. Collections keeps read access to a handed-off loan, not its mandate actions.
+     * A file with no loan yet (pre-disbursal) is DPD 0, i.e. the Collection stage. Other roles pass.
+     */
+    private void assertMandateActionable(Long id) {
+        assertMandateVisible(id);
+        String role = ActorContext.get() == null ? null : ActorContext.get().role();
+        if (com.navix.common.collections.CollectionStage.teamOf(role) == null) {
+            return;
+        }
+        Long loanId = flow.loanIdOf(id);
+        java.time.LocalDate due = loanId == null ? null
+                : loanRepository.findById(loanId).map(com.navix.loan.entity.Loan::getDueDate).orElse(null);
+        java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"));
+        int dpd = due == null || !today.isAfter(due) ? 0 : (int) java.time.temporal.ChronoUnit.DAYS.between(due, today);
+        com.navix.common.collections.CollectionStage.requireActionable(role, dpd);
     }
 
     public record ChangeMandateAccountRequest(String accountNumber, String ifsc, String notes) {

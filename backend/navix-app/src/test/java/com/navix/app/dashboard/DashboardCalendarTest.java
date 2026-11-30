@@ -58,15 +58,24 @@ class DashboardCalendarTest {
         assertThat(c.days().get(14).amountPaise()).isNull();
     }
 
+    /**
+     * First day, month end and today. On the 1st or the last day of a month `today` IS one of the other two
+     * keys (Map.of would throw on the duplicate), so today is written last and its figure wins.
+     */
+    private static Map<String, MetricQueries.Agg> currentMonthDays(YearMonth ym, LocalDate today) {
+        Map<String, MetricQueries.Agg> m = new java.util.LinkedHashMap<>();
+        m.put(ym.atDay(1).toString(), agg(9, 9_000_000));
+        m.put(ym.atEndOfMonth().toString(), agg(1, 1_000_000));
+        m.put(today.toString(), agg(4, 4_000_000));
+        return m;
+    }
+
     @Test
     void activeTotalsForTheCurrentMonthAreTodays() {
         LocalDate today = DashboardService.today();
         YearMonth ym = YearMonth.from(today);
         when(metrics.aggregateByGrp(eq(Metric.CALENDAR_ACTIVE), eq(admin), eq(ym.atDay(1)), eq(ym.atEndOfMonth())))
-                .thenReturn(Map.of(
-                        ym.atDay(1).toString(), agg(9, 9_000_000),
-                        today.toString(), agg(4, 4_000_000),
-                        ym.atEndOfMonth().toString(), agg(1, 1_000_000)));
+                .thenReturn(currentMonthDays(ym, today));
         Calendar c = service.calendar(admin, ym.toString(), "ACTIVE");
         assertThat(c.snapshot()).isTrue();
         assertThat(c.totalCount()).isEqualTo(4);

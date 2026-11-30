@@ -1084,6 +1084,12 @@ public class ApplicationFlowService {
         return app;
     }
 
+    /** The loan behind an application (null before disbursal), with no assignment check — same contract as {@link #customerIdOf}. */
+    @Transactional(readOnly = true)
+    public Long loanIdOf(Long appId) {
+        return require(appId).getLoanId();
+    }
+
     /** The customer behind an application, with no assignment check — for callers applying the customer-book scope instead. */
     @Transactional(readOnly = true)
     public Long customerIdOf(Long appId) {
