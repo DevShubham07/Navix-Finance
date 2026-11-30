@@ -558,7 +558,7 @@ public class NotificationEventListener {
             case "RETRY" -> NotificationType.LOAN_APPLIED_FAST_TRACK;
             case "DISB_REJECT" -> NotificationType.DISBURSEMENT_REJECTED;
             case "ACTIVATE" -> NotificationType.LOAN_DISBURSED;
-            case "REPAID" -> NotificationType.LOAN_CLOSED;
+            case "REPAID", "SETTLED" -> NotificationType.LOAN_CLOSED;
             case "CANCEL" -> NotificationType.APPLICATION_CANCELLED;
             // The bureau rescore backfill's reopen (ApplicationFlowService#reopenAfterRescore) — the
             // action would otherwise fall through to `default` and notify nobody, the exact bug this

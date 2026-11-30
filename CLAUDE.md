@@ -134,7 +134,7 @@ backend/                       Spring Boot, Maven multi-module (com.navix)
   navix-onboarding/, navix-kyc/ legacy; their routes are denyAll in SecurityConfig — do not build on them
   navix-app/                   ★ the only bootable module: auth, SecurityConfig, JwtAuthFilter, schedulers,
                                dashboard, reports, search, skip trace, BSA, provider workbench, Flyway
-    src/main/resources/db/migration/   V1..V108 (the real schema)
+    src/main/resources/db/migration/   V1..V109 (the real schema)
   (navix-disbursement/ is a dead directory — only a stale target/, not in the pom)
 frontend/src/
   app/(marketing)/             public site — raw-HTML pages from _content/*.ts + marketing-scripts.tsx
@@ -254,7 +254,10 @@ act-first list.
 **PayU** payment and a **NACH** debit are recorded `VERIFIED` in one step (gateway- or
 bank-confirmed). When the penalty-aware outstanding reaches 0, the loan closes and
 `closeForLoan` moves the application `ACTIVE/OVERDUE → CLOSED`. An approved settlement caps the
-payable and closes the loan when met.
+payable and closes the loan when met. The audit action tells the two apart: `REPAID` ("Loan fully
+repaid") vs `SETTLED` ("Closed by approved settlement of ₹X", `closeForLoanBySettlement`); both send
+LOAN_CLOSED. Settlement closures before this change read `REPAID` — V109 appended a `CLOSURE_CORRECTED`
+row to each; the `settlement` table stays the source of truth.
 
 **Loan letters & the NOC (V106).** Three PDFs (`navix-loan/.../pdf`, shared look in `LetterPdf`):
 the **Settlement Letter** (`GET /api/loan/{id}/settlement-letter`, from approval onwards — dues on the
@@ -539,7 +542,7 @@ capped at 27 days + 5 penalty days (₹1,000) → ₹13,700. Prepaid on 2026-06-
 
 ## 10. Data model & migrations
 
-Flyway migrations live in **`backend/navix-app/src/main/resources/db/migration/`** — **V1..V108**,
+Flyway migrations live in **`backend/navix-app/src/main/resources/db/migration/`** — **V1..V109**,
 contiguous, applied on boot. Each file's header comment explains *why*; the index is
 [`docs/MIGRATIONS.md`](docs/MIGRATIONS.md).
 

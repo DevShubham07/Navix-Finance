@@ -79,6 +79,8 @@ const ACTION_META: Record<string, ActionMeta> = {
   RETRY: { label: "Disbursement retried", Icon: RotateCcw, tone: TONE_WARN },
   CANCEL: { label: "Cancelled", Icon: Ban, tone: TONE_BAD },
   REPAID: { label: "Loan closed (repaid)", Icon: CheckCircle2, tone: TONE_OK },
+  SETTLED: { label: "Loan closed (settlement)", Icon: CheckCircle2, tone: TONE_OK },
+  CLOSURE_CORRECTED: { label: "Closure corrected", Icon: CheckCircle2, tone: TONE_NEUTRAL },
 };
 
 const DEFAULT_META: ActionMeta = { label: "Updated", Icon: Circle, tone: TONE_NEUTRAL };

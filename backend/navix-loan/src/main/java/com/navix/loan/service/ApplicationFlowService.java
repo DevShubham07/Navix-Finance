@@ -1058,18 +1058,23 @@ public class ApplicationFlowService {
      */
     @Transactional
     public void closeForLoan(Long loanId) {
-        closeForLoan(loanId, "Loan fully repaid");
+        closeForLoan(loanId, "REPAID", "Loan fully repaid");
     }
 
     /**
-     * As {@link #closeForLoan(Long)}, with the audit note supplied — a settlement closure says so. The
-     * action stays {@code REPAID}: notifications, the journey and every closed-status check key on it.
+     * As {@link #closeForLoan(Long)}, for a loan closed by an approved full &amp; final settlement. The
+     * audit action is {@code SETTLED}, not {@code REPAID}, so the trail tells a concession from a full
+     * repayment without parsing the note. Both actions send LOAN_CLOSED.
      */
     @Transactional
-    public void closeForLoan(Long loanId, String notes) {
+    public void closeForLoanBySettlement(Long loanId, String notes) {
+        closeForLoan(loanId, "SETTLED", notes);
+    }
+
+    private void closeForLoan(Long loanId, String action, String notes) {
         applicationRepository.findByLoanId(loanId).ifPresent(app -> {
             if (app.getStatus() == ApplicationStatus.ACTIVE || app.getStatus() == ApplicationStatus.OVERDUE) {
-                transition(app, ApplicationStatus.CLOSED, "REPAID", notes);
+                transition(app, ApplicationStatus.CLOSED, action, notes);
                 applicationRepository.save(app);
             }
         });
