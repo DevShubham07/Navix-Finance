@@ -68,7 +68,7 @@ class LoanMathTest {
     }
 
     @Nested
-    @DisplayName("Late penalty (2%/day, capped at 30 days)")
+    @DisplayName("Late penalty (2%/day, capped at 90 days; legacy loans 30)")
     class Penalty {
 
         @Test
@@ -77,9 +77,18 @@ class LoanMathTest {
         }
 
         @Test
-        void cappedAtThirtyDays() {
-            assertThat(math.latePenaltyPaise(RS_10_000, 40)).isEqualTo(600_000L);
-            assertThat(math.latePenaltyPaise(RS_10_000, 30)).isEqualTo(600_000L);
+        void cappedAtNinetyDaysForNewLoans() {
+            assertThat(math.latePenaltyPaise(RS_10_000, 120)).isEqualTo(1_800_000L);
+            assertThat(math.latePenaltyPaise(RS_10_000, 90)).isEqualTo(1_800_000L);
+            assertThat(math.latePenaltyPaise(RS_10_000, 40)).isEqualTo(800_000L);
+        }
+
+        @Test
+        void legacyLoanCapStaysAtThirtyDays() {
+            assertThat(math.latePenaltyPaise(RS_10_000, 40, LoanMath.LEGACY_LATE_PENALTY_CAP_DAYS))
+                    .isEqualTo(600_000L);
+            assertThat(math.latePenaltyPaise(RS_10_000, 30, LoanMath.LEGACY_LATE_PENALTY_CAP_DAYS))
+                    .isEqualTo(600_000L);
         }
 
         @Test

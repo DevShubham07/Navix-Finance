@@ -72,6 +72,15 @@ public class Loan extends BaseAuditEntity {
     @Column(name = "grace_days", nullable = false)
     private int graceDays = 1;
 
+    /**
+     * Days the 2%/day late penalty accrues for at most (V110). Frozen per loan at disbursal from
+     * {@code LoanMath.LATE_PENALTY_CAP_DAYS} (90); loans already overdue or closed when V110 ran keep 30.
+     * The Java default is the legacy 30, like {@link #graceDays}, so only {@code LoanService.disburse}
+     * stamps the current policy.
+     */
+    @Column(name = "penalty_cap_days", nullable = false)
+    private int penaltyCapDays = 30;
+
     /** Repayment discount taken off the processing fee at disbursal (V95); 0 when none. Informational. */
     @Column(name = "fee_discount_paise", nullable = false)
     private long feeDiscountPaise = 0L;

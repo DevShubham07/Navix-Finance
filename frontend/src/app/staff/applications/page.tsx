@@ -375,7 +375,7 @@ function CollectionExecutiveDesk() {
           <RepaymentColumn
             title="Overdue"
             tone="error"
-            note="Your loans past the due date — the 2%/day late penalty is accruing (capped at 30 days; older loans had a 1-day grace)."
+            note="Your loans past the due date — the 2%/day late penalty is accruing (capped at 90 days, 30 on loans already overdue on 30 Nov 2026; older loans had a 1-day grace)."
             apps={overdueApps}
             isLoading={isLoading}
             emptyText="Nothing overdue in your book."
@@ -502,7 +502,7 @@ function AwaitingRepaymentPanel() {
         <RepaymentColumn
           title="Overdue"
           tone="error"
-          note="Past the due date — the 2%/day late penalty is accruing (capped at 30 days; older loans had a 1-day grace). Put a collections executive on these."
+          note="Past the due date — the 2%/day late penalty is accruing (capped at 90 days, 30 on loans already overdue on 30 Nov 2026; older loans had a 1-day grace). Put a collections executive on these."
           apps={overdueApps}
           isLoading={isLoading}
           emptyText="Nothing overdue."

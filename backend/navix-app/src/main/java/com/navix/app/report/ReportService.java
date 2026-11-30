@@ -366,7 +366,7 @@ public class ReportService {
         rows.add(row(p, "Interest", "1% of principal per day for the days the money is held.", null));
         rows.add(row(p, "Due date", "The customer's next salary day, no later than 40 days after disbursal.", null));
         rows.add(row(p, "Repayment", "One payment of principal + interest. Paying early only charges interest to the day paid.", null));
-        rows.add(row(p, "Late penalty", "2% of principal per day after the due date (after the one grace day on older loans), capped at 30 days.", null));
+        rows.add(row(p, "Late penalty", "2% of principal per day after the due date (after the one grace day on older loans), capped at 90 days (30 on loans already overdue on 30 Nov 2026).", null));
         rows.add(row(p, "Repeat loans", "A customer who repaid on time can borrow again with a shortened journey; "
                 + "KYC and details are carried over.", null));
 

@@ -13,6 +13,7 @@ import { LOAN_BEHAVIOUR_CLASS, LOAN_BEHAVIOUR_LEGEND, loanBehaviour } from "@/li
 import { formatDate } from "@/lib/utils";
 import type { LoanBehaviourKind } from "@/lib/customers/loan-behaviour";
 import {
+  loanPenaltyCapDays,
   ApplicationApiError,
   customersApi,
   openDocument,
@@ -306,7 +307,8 @@ export function FinancialSummaryStrip({ loan, outstanding }: { loan: LoanView; o
       {nocStatusLine(loan) && <p className="mt-2 text-[9.6px] font-semibold text-navy">{nocStatusLine(loan)}</p>}
       <p className="mt-2 text-[8.8px] text-muted">
         <span className="font-bold text-warning-800">Note:</span> Penalty is 2%/day of principal, starts the day after the
-        due date (after the one grace day on older loans) and is capped at 30 days.
+        due date (after the one grace day on older loans) and is capped at {loanPenaltyCapDays(loan)} days on this loan
+        (90 since 30 Nov 2026; loans already overdue then keep 30).
       </p>
     </div>
   );

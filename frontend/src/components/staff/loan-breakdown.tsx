@@ -39,7 +39,7 @@ export function LoanBreakdown({
         value={paiseToINR(loan.totalRepayablePaise)}
       />
       {/* Day counts come from the backend breakdown (they're what the amount was actually charged
-          over — interest includes the one-day grace, then stops; penalty starts after grace and is capped at 30). Older
+          over — interest includes the one-day grace, then stops; penalty starts after grace and is capped at the loan's own cap, 90 or a legacy 30). Older
           backends omit them, so the label degrades to the bare figure. */}
       {out && (
         <Row

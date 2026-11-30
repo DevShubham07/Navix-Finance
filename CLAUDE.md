@@ -71,7 +71,7 @@ paise**, rounded HALF_UP.
 | Interest | **1%/day** on principal, for the days actually held (prepay = pay less) |
 | Due date | the borrower's salary credit date, the **latest** one ≤ **40 days** after disbursal |
 | Grace | per loan (`loan.grace_days`); **0** for everything disbursed/not-yet-due since V91 |
-| Late penalty | **2%/day** on principal, **capped at 30 days** |
+| Late penalty | **2%/day** on principal, capped per loan (`loan.penalty_cap_days`): **90 days** since V110; loans already overdue/closed on 2026-11-30 keep **30** |
 | Repayment | one installment — manual UPI/bank + proof, PayU checkout (flagged), or NACH debit (flagged) |
 
 Borrower **receives** `principal − fee − GST` and **repays** `principal + interest` (+ penalty if
@@ -547,7 +547,7 @@ carry ⓘ info-tooltips (`components/ui/tooltip.tsx`).
 ## 9. Loan math (`navix-loan/.../LoanMath.java`, mirrored in `frontend/src/lib/calc/loan-math.ts`)
 
 Integer paise (`long`), `BigDecimal` rates, `HALF_UP`. Constants: `PROCESSING_FEE_RATE=0.10`,
-`GST_RATE=0.18`, `DAILY_INTEREST_RATE=0.01`, `LATE_PENALTY_RATE=0.02`, `LATE_PENALTY_CAP_DAYS=30`,
+`GST_RATE=0.18`, `DAILY_INTEREST_RATE=0.01`, `LATE_PENALTY_RATE=0.02`, `LATE_PENALTY_CAP_DAYS=90` (stamped on `loan.penalty_cap_days` at disbursal; legacy rows 30),
 `LIMIT_PCT_OF_SALARY=0.25`, `LIMIT_ROUNDING_PAISE=10_000`, `MIN_LOAN_PAISE=100_000`,
 `MAX_INSTANT_LOAN_PAISE=100_000_000`, `MAX_TERM_DAYS=40`, `SALARY_GRACE_DAYS=0`.
 
@@ -563,7 +563,7 @@ Integer paise (`long`), `BigDecimal` rates, `HALF_UP`. Constants: `PROCESSING_FE
   the credit queue (`REBORROW_CREDIT_REVIEW`) instead of auto-sanction. Never shifted silently; files
   sanctioned before this rule keep their signed date, and the disbursal fallback is unchanged.
 - **Outstanding is compute-on-read** (`RepaymentService.breakdown`): `days = DAYS.between(disbursedOn,
-  asOf)`; interest on `min(days, tenure + grace)`; penalty on `min(max(0, dpd − grace), 30)` days;
+  asOf)`; interest on `min(days, tenure + grace)`; penalty on `min(max(0, dpd − grace), loan.penalty_cap_days)` days;
   minus Σ VERIFIED payments; capped by an approved settlement. This one figure is used everywhere
   (`/api/loan/{id}`, `/outstanding`, collections, reports). `loan.outstanding` is only a cache; a
   loan closes only when this balance hits 0.

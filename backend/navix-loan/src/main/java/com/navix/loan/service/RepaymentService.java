@@ -283,7 +283,7 @@ public class RepaymentService {
      * <p>{@code interestDays} / {@code penaltyDays} are the <i>day counts</i> those two amounts were
      * charged over — interest days are capped at the tenure (interest stops accruing at the due date)
      * and penalty days exclude the loan's own {@code graceDays} (1 on legacy loans) and are capped at
-     * {@link LoanMath#LATE_PENALTY_CAP_DAYS}. Exposed so collections can show "1%/day × N days"
+     * the loan's own {@code penaltyCapDays} (30 on loans already overdue at V110, 90 since). Exposed so collections can show "1%/day × N days"
      * rather than an unexplained rupee figure, without re-deriving (and forking) the math.
      */
     public record OutstandingBreakdown(long outstandingPaise, long interestPaise, long penaltyPaise,
@@ -336,12 +336,14 @@ public class RepaymentService {
         int rawDpd = loanMath.daysPastDue(loan.getDueDate(), at);
         int penaltyDays = Math.max(0, rawDpd - loan.getGraceDays());
         long interest = loanMath.interestPaise(loan.getPrincipal(), interestDays);
-        long penalty = loanMath.latePenaltyPaise(loan.getPrincipal(), penaltyDays);
-        long formulaOwed = loanMath.outstandingPaise(loan.getPrincipal(), interestDays, penaltyDays, verified);
+        int capDays = loan.getPenaltyCapDays();
+        long penalty = loanMath.latePenaltyPaise(loan.getPrincipal(), penaltyDays, capDays);
+        long formulaOwed = loanMath.outstandingPaise(loan.getPrincipal(), interestDays, penaltyDays, verified,
+                capDays);
         long owed = settled != null ? Math.min(formulaOwed, Math.max(0L, settled - verified)) : formulaOwed;
         // Report the days actually CHARGED (penalty is capped inside latePenaltyPaise), so the
         // displayed "2%/day × N days" reconciles with penaltyPaise instead of overstating it.
-        int chargedPenaltyDays = Math.min(penaltyDays, LoanMath.LATE_PENALTY_CAP_DAYS);
+        int chargedPenaltyDays = Math.min(penaltyDays, capDays);
         return new OutstandingBreakdown(owed, interest, penalty, verified, settled,
                 Math.max(0, interestDays), chargedPenaltyDays);
     }
