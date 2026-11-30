@@ -54,4 +54,13 @@ public interface CollectionCaseDirectory {
     default Set<Long> loanIdsInRecoveryAssignedTo(Long recoveryOfficerStaffId) {
         return Set.of();
     }
+
+    /**
+     * Whether the loan has a collections payment (a field payment or a settlement instalment) still
+     * awaiting the Collection Head or the Accountant. Such money is unreconciled, so it holds the
+     * loan's NOC. Defaults to false so test doubles need not implement it.
+     */
+    default boolean hasPendingPayment(Long loanId) {
+        return false;
+    }
 }

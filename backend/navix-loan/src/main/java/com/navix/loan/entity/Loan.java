@@ -104,6 +104,22 @@ public class Loan extends BaseAuditEntity {
     private LocalDate closedOn;
 
     /**
+     * The first day the NOC may be e-mailed (V106): the closing day — or, for a backdated closing
+     * payment, the day it actually closed — plus {@link com.navix.loan.service.NocService#DELAY_DAYS}.
+     * Null for a loan closed before V106 (never auto-sent) and for one still open.
+     */
+    @Column(name = "noc_due_on")
+    private LocalDate nocDueOn;
+
+    /** When the NOC e-mail was dispatched (V106); null until then. */
+    @Column(name = "noc_sent_at")
+    private java.time.Instant nocSentAt;
+
+    /** Why the last NOC pass held it back ({@code NocService.HoldReason}); null when nothing holds it. */
+    @Column(name = "noc_hold_reason", length = 40)
+    private String nocHoldReason;
+
+    /**
      * Effective status on read: an ACTIVE loan past its due date reads as OVERDUE. This is computed,
      * not persisted (the stored column stays ACTIVE until a collection case flips it to
      * IN_COLLECTIONS) — collectible queries already include both ACTIVE and OVERDUE.

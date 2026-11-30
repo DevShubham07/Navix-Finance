@@ -3,7 +3,7 @@
 /** Pieces shared by the Loan and Repayment tabs: selector, card header, financial summary strip. */
 
 import * as React from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, Clock, Download, ExternalLink, Handshake, IndianRupee, Loader2, Lock, Siren, type LucideIcon } from "lucide-react";
 import { StatusBadge } from "@/components/ui";
 import { Field, FieldGrid } from "@/components/ui/field-grid";
@@ -13,10 +13,12 @@ import { LOAN_BEHAVIOUR_CLASS, LOAN_BEHAVIOUR_LEGEND, loanBehaviour } from "@/li
 import { formatDate } from "@/lib/utils";
 import type { LoanBehaviourKind } from "@/lib/customers/loan-behaviour";
 import {
+  ApplicationApiError,
   customersApi,
   openDocument,
   paiseToINR,
   staffApi,
+  type DocumentContent,
   type DocumentView,
   type LoanView,
   type OutstandingView,
@@ -155,17 +157,72 @@ function DocButton({ appId, doc, label, download }: { appId: number; doc: Docume
   );
 }
 
+/**
+ * Generates and downloads one of the loan's letters (settlement letter / NOC / settlement closure
+ * letter). Each generation is also filed in the application's documents by the backend, so the
+ * Documents tab is refreshed afterwards.
+ */
+function LetterButton({ label, fetch }: { label: string; fetch: () => Promise<DocumentContent> }) {
+  const queryClient = useQueryClient();
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const download = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      openDocument(await fetch(), true);
+      void queryClient.invalidateQueries({ queryKey: ["customer-documents"] });
+    } catch (e) {
+      setError(e instanceof ApplicationApiError ? e.message : "Could not generate the letter");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <button
+        type="button"
+        className="btn btn-sm btn-outline disabled:opacity-50"
+        disabled={busy}
+        onClick={download}
+        title={`Generate and download the ${label} (also saved to Documents)`}
+      >
+        {busy ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />} {label}
+      </button>
+      {error && (
+        <span role="alert" className="flex items-center gap-1 text-[9.6px] text-error-700">
+          <AlertTriangle size={11} /> {error}
+        </span>
+      )}
+    </>
+  );
+}
+
+/** Where the loan's automatic NOC e-mail stands (V106) — closed loans only. */
+function nocStatusLine(loan: LoanView): string | null {
+  if (loan.status !== "CLOSED") return null;
+  if (loan.nocSentAt) return `NOC e-mailed on ${formatDate(loan.nocSentAt)}`;
+  if (!loan.nocDueOn) return null; // closed before automatic NOCs existed
+  if (loan.nocHoldReason) return `NOC on hold — ${humanStatus(loan.nocHoldReason).toLowerCase()} (retried daily)`;
+  return `NOC scheduled for ${formatDate(loan.nocDueOn)}, once every payment has reconciled`;
+}
+
 export function LoanCardHeader({
   ctx,
   loan,
+  outstanding,
   collapsed,
   onToggle,
 }: {
   ctx: TabCtx;
   loan: LoanView;
+  /** Supplies whether an approved settlement exists (for the settlement letter button). */
+  outstanding?: OutstandingView | null;
   collapsed: boolean;
   onToggle: () => void;
 }) {
+  const settlement = outstanding?.settledAmountPaise != null;
+  const closed = loan.status === "CLOSED" || loan.status === "REPAID";
   const appId = ctx.detail.applications.find((a) => a.loanId === loan.id)?.id ?? ctx.applicationId;
   const groupsQ = useQuery({
     queryKey: ["customer-documents", ctx.customerId],
@@ -184,6 +241,15 @@ export function LoanCardHeader({
             <DocButton appId={appId} doc={find("SANCTION_LETTER")} label="Sanction letter" />
             <DocButton appId={appId} doc={find("SIGNED_AGREEMENT")} label="Signed agreement" download />
           </>
+        )}
+        {settlement && (
+          <LetterButton label="Settlement letter" fetch={() => staffApi.loanSettlementLetter(loan.id)} />
+        )}
+        {closed && (
+          <LetterButton
+            label={settlement ? "Settlement closure letter" : "NOC"}
+            fetch={() => staffApi.loanClosureCertificate(loan.id)}
+          />
         )}
         <button type="button" className="btn btn-sm btn-outline btn-icon" onClick={onToggle} aria-expanded={!collapsed} aria-label={collapsed ? "Expand loan card" : "Collapse loan card"}>
           {collapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
@@ -237,6 +303,7 @@ export function FinancialSummaryStrip({ loan, outstanding }: { loan: LoanView; o
         </Field>
         {!closed && <Field label="Interest rate" caption="simple, on principal">1% / day</Field>}
       </FieldGrid>
+      {nocStatusLine(loan) && <p className="mt-2 text-[9.6px] font-semibold text-navy">{nocStatusLine(loan)}</p>}
       <p className="mt-2 text-[8.8px] text-muted">
         <span className="font-bold text-warning-800">Note:</span> Penalty is 2%/day of principal, starts the day after the
         due date (after the one grace day on older loans) and is capped at 30 days.

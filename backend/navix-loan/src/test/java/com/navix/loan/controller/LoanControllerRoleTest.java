@@ -21,7 +21,8 @@ class LoanControllerRoleTest {
 
     private final RepaymentService repaymentService = mock(RepaymentService.class);
     private final LoanController controller = new LoanController(repaymentService, mock(TransactionService.class),
-            mock(com.navix.loan.service.CustomerService.class), mock(com.navix.common.loan.LoanDirectory.class));
+            mock(com.navix.loan.service.CustomerService.class), mock(com.navix.common.loan.LoanDirectory.class),
+            mock(com.navix.loan.service.NocService.class), mock(com.navix.loan.service.SettlementLetterService.class));
 
     @AfterEach
     void clearActor() {

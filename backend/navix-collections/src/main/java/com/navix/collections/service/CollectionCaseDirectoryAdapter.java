@@ -27,6 +27,7 @@ import java.util.stream.Collectors;
 public class CollectionCaseDirectoryAdapter implements CollectionCaseDirectory {
 
     private final CollectionCaseRepository caseRepository;
+    private final com.navix.collections.repository.CollectionPaymentRepository paymentRepository;
 
     @Override
     @Transactional(readOnly = true)
@@ -94,5 +95,15 @@ public class CollectionCaseDirectoryAdapter implements CollectionCaseDirectory {
                 .map(CollectionCase::getLoanId)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean hasPendingPayment(Long loanId) {
+        if (loanId == null) {
+            return false;
+        }
+        return paymentRepository.findByLoanIdOrderByRaisedAtDesc(loanId).stream()
+                .anyMatch(p -> p.getStatus() != null && p.getStatus().isPending());
     }
 }

@@ -21,6 +21,7 @@ import {
   paiseToINR,
   statusLabel,
   type ApplicationStatus,
+  type LoanView,
   loanGraceDays,
 } from "@/lib/api/applications";
 import { useOnboardingStore } from "@/stores/application-store";
@@ -33,6 +34,7 @@ import {
 import { ReferralCard } from "@/components/borrower/referral-card";
 import { LoanDetailsDialog } from "@/components/borrower/loan-details-dialog";
 import { PaymentHelp } from "@/components/borrower/payment-help";
+import { LoanLetters } from "@/components/borrower/loan-letters";
 import { preferredApprovedAmountPaise } from "@/lib/borrower-flow";
 
 export default function DashboardPage() {
@@ -179,6 +181,8 @@ export default function DashboardPage() {
           ) : (
             <PreApprovedBanner limitRupees={limitRupees} href="/signup/start" />
           )}
+
+          {(active || closed) && loan ? <LoanLettersCard loan={loan} /> : null}
 
           {active && mandateQuery.data?.status === "ACTIVE" && mandateQuery.data.umrn ? (
             <div className="mt-4 rounded border border-line bg-white p-5 shadow-sm">
@@ -519,6 +523,34 @@ function InfoCard({
       <p className="mb-4 text-muted">{body}</p>
       {extra}
       {cta && <Link href={cta.href} className="btn btn-gold">{cta.label} <ArrowRight size={16} /></Link>}
+    </div>
+  );
+}
+
+/**
+ * The loan's letters on the dashboard: the settlement letter once a full & final settlement is
+ * approved, and the NOC (or settlement closure letter) once the loan is closed. Renders nothing for
+ * an ordinary running loan. Shares the outstanding query key with the loan-details popup.
+ */
+function LoanLettersCard({ loan }: { loan: LoanView }) {
+  const outQuery = useQuery({
+    queryKey: ["loan-outstanding", loan.id],
+    queryFn: () => borrowerApi.outstanding(loan.id, new Date().toISOString().slice(0, 10)),
+  });
+  const settlement = outQuery.data?.settledAmountPaise != null;
+  const closed = loan.status === "CLOSED" || loan.status === "REPAID";
+  if (!closed && !settlement) return null;
+  return (
+    <div className="mt-4 rounded border border-line bg-white p-5 shadow-sm">
+      <div className="mb-1 text-sm font-semibold text-navy">Your loan letters</div>
+      <p className="text-xs text-muted">
+        {closed
+          ? settlement
+            ? "Your loan was closed by a full & final settlement."
+            : "Your loan is fully repaid. Download your No Objection Certificate (NOC) below."
+          : "A full & final settlement is approved on your loan. Your settlement letter sets out its terms."}
+      </p>
+      <LoanLetters loan={loan} settlement={settlement} />
     </div>
   );
 }

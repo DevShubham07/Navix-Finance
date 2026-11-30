@@ -6,6 +6,7 @@ import { Check, Loader2 } from "lucide-react";
 import { EmptyState, ErrorState, Select, Skeleton, toast } from "@/components/ui";
 import { CallLogRow, RemarksTab, Section } from "@/components/staff/detail-parts";
 import { errMessage } from "@/components/staff/live-pipeline";
+import { SentMessages } from "@/components/staff/customer-360/sent-messages";
 import { customersApi, type LoanView } from "@/lib/api/applications";
 import { formatDate } from "@/lib/utils";
 
@@ -131,7 +132,7 @@ export function LogCallForm({
   );
 }
 
-/** Calls + remarks. */
+/** Calls, the messages the software sent (with e-mailed files), and remarks. */
 export function CommunicationTab({ customerId, loans }: { customerId: number; loans: LoanView[] }) {
   const q = useQuery({
     queryKey: ["customer-call-logs", customerId],
@@ -160,6 +161,9 @@ export function CommunicationTab({ customerId, loans }: { customerId: number; lo
           </ul>
         )}
       </div>
+      <Section title="Messages sent">
+        <SentMessages customerId={customerId} />
+      </Section>
       <Section title="Remarks">
         <RemarksTab customerId={customerId} />
       </Section>

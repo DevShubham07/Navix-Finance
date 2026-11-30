@@ -123,6 +123,9 @@ public enum NotificationType {
     PAYMENT_DUE_SOON(REPAYMENT, Set.of(IN_APP, SMS, EMAIL, WHATSAPP), Set.of(TO_BORROWER)),
     PAYMENT_OVERDUE(REPAYMENT, Set.of(IN_APP, SMS, EMAIL, WHATSAPP), Set.of(TO_BORROWER)),
     LOAN_CLOSED(REPAYMENT, Set.of(IN_APP, SMS, EMAIL, WHATSAPP), Set.of(TO_BORROWER)),
+    // The NOC (or settlement closure letter) e-mailed by the daily NOC sweep from the second day after
+    // closure, once every payment has reconciled. IN_APP + EMAIL only: no DLT/Meta template exists.
+    LOAN_NOC_ISSUED(REPAYMENT, Set.of(IN_APP, EMAIL), Set.of(TO_BORROWER)),
 
     // ---- COLLECTIONS ----
     // The *_STAGE_* policies pick the Collection or the Recovery team from the loan's live stage

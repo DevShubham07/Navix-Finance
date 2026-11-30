@@ -39,6 +39,8 @@ class LoanDirectoryAdapterTest {
     @Mock
     private CustomerReviewService reviewService;
 
+    private final LoanLetterArchive letterArchive = org.mockito.Mockito.mock(LoanLetterArchive.class);
+
     private LoanDirectoryAdapter adapter;
 
     /**
@@ -56,7 +58,7 @@ class LoanDirectoryAdapterTest {
     @BeforeEach
     void setUp() {
         adapter = new LoanDirectoryAdapter(loanRepository, applicationRepository, profileRepository,
-                repaymentService, reviewService, new com.navix.loan.pdf.ClosureCertificatePdfRenderer());
+                repaymentService, reviewService, new com.navix.loan.pdf.ClosureCertificatePdfRenderer(), letterArchive);
     }
 
     private Loan loan(long id, LoanStatus status) {
@@ -375,13 +377,17 @@ class LoanDirectoryAdapterTest {
         when(loanRepository.findById(41L)).thenReturn(Optional.of(closed));
         when(repaymentService.outstandingBreakdownAsOf(closed, today()))
                 .thenReturn(new RepaymentService.OutstandingBreakdown(0L, 0L, 0L, 1_040_000L, null, 30, 0));
-        when(applicationRepository.findByLoanId(41L)).thenReturn(Optional.empty());
+        LoanApplication app = new LoanApplication();
+        app.setId(900L);
+        when(applicationRepository.findByLoanId(41L)).thenReturn(Optional.of(app));
         when(reviewService.latestProfile(7L)).thenReturn(Optional.empty());
 
         Optional<byte[]> pdf = adapter.closureCertificate(41L);
 
         assertThat(pdf).isPresent();
         assertThat(new String(pdf.get(), 0, 4, java.nio.charset.StandardCharsets.US_ASCII)).isEqualTo("%PDF");
+        // Every generated NOC is filed in the application's documents.
+        org.mockito.Mockito.verify(letterArchive).archive(900L, LoanLetterArchive.NOC, "DhanBoost-NOC-41.pdf", pdf.get());
 
         when(loanRepository.findById(42L)).thenReturn(Optional.of(loan(42L, LoanStatus.ACTIVE)));
         assertThat(adapter.closureCertificate(42L)).isEmpty();

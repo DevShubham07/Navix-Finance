@@ -47,7 +47,7 @@ export function LoanTab({ listing, ...ctx }: TabCtx & { listing?: React.ReactNod
             <div className="flex flex-wrap items-center justify-between gap-2">
               <LoanSelector loans={detail.loans} value={loan.id} onChange={setLoanId} outstandingByLoanId={detail.outstandingByLoanId} />
             </div>
-            <LoanCardHeader ctx={ctx} loan={loan} collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} />
+            <LoanCardHeader ctx={ctx} loan={loan} outstanding={outstanding} collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} />
             {!collapsed && (
               <>
                 <FinancialSummaryStrip loan={loan} outstanding={outstanding} />

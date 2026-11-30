@@ -416,6 +416,12 @@ public class RepaymentService {
         return settlementDirectory.approvedSettlementAmount(loanId);
     }
 
+    /** The operative approved settlement in full (id, amount, approval time), for the settlement letter. */
+    @Transactional(readOnly = true)
+    public java.util.Optional<com.navix.common.collections.ApprovedSettlement> approvedSettlement(Long loanId) {
+        return settlementDirectory.approvedSettlement(loanId);
+    }
+
     /**
      * Recompute the cached balance and close the loan at zero.
      *
@@ -450,6 +456,12 @@ public class RepaymentService {
         // Freeze the balance as of the day it actually closed — the same date the closure was judged
         // on — so outstandingBreakdownAsOf never keeps accruing penalty past it for a closed loan.
         loan.setClosedOn(settledOn);
+        // Schedule the NOC e-mail (V106) for the second day after closure. Re-stamped while it is
+        // still unsent, so a further payment verified on a closed loan restarts the wait.
+        if (loan.getNocSentAt() == null) {
+            loan.setNocDueOn(NocService.dueOn(settledOn, LocalDate.now(IST)));
+            loan.setNocHoldReason(null);
+        }
         loanRepository.save(loan);
         // Mirror full repayment onto the application aggregate (ACTIVE/OVERDUE → CLOSED).
         // A settlement closure says so in the audit trail: the borrower did not pay the full formula balance.

@@ -198,23 +198,49 @@ class NotificationEventListenerTest {
     }
 
     @Test
-    void loanClosedAttachesTheNoDuesCertificate() {
-        when(loanDirectory.closureCertificate(2L)).thenReturn(java.util.Optional.of(new byte[] {1, 2, 3}));
+    void loanClosedNoLongerCarriesTheCertificate() {
+        // The NOC now goes out separately, after reconciliation (LOAN_NOC_ISSUED).
         listener.onApplicationTransitioned(transition("REPAID", "CLOSED"));
 
         ArgumentCaptor<NotificationContext> ctx = ArgumentCaptor.forClass(NotificationContext.class);
         verify(dispatcher).dispatch(org.mockito.ArgumentMatchers.eq(NotificationType.LOAN_CLOSED), ctx.capture());
-        assertThat(ctx.getValue().attachments()).singleElement()
-                .satisfies(a -> assertThat(a.filename()).isEqualTo("DhanBoost-No-Dues-Certificate-2.pdf"));
+        assertThat(ctx.getValue().attachments()).isEmpty();
+        verify(loanDirectory, never()).closureCertificate(any());
     }
 
     @Test
-    void loanClosedStillSendsWhenTheCertificateFails() {
-        when(loanDirectory.closureCertificate(2L)).thenThrow(new IllegalStateException("boom"));
-        listener.onApplicationTransitioned(transition("REPAID", "CLOSED"));
+    void nocIssuedAttachesTheNoc() {
+        when(loanDirectory.closureCertificate(2L)).thenReturn(java.util.Optional.of(new byte[] {1, 2, 3}));
+        listener.onLoanNocIssued(new com.navix.common.notification.event.LoanNocIssuedEvent(
+                2L, 5L, 88L, false, Instant.now()));
 
         ArgumentCaptor<NotificationContext> ctx = ArgumentCaptor.forClass(NotificationContext.class);
-        verify(dispatcher).dispatch(org.mockito.ArgumentMatchers.eq(NotificationType.LOAN_CLOSED), ctx.capture());
+        verify(dispatcher).dispatch(org.mockito.ArgumentMatchers.eq(NotificationType.LOAN_NOC_ISSUED), ctx.capture());
+        assertThat(ctx.getValue().attachments()).singleElement()
+                .satisfies(a -> assertThat(a.filename()).isEqualTo("DhanBoost-NOC-2.pdf"));
+        assertThat(ctx.getValue().model()).containsEntry("documentName", "No Objection Certificate (NOC)");
+    }
+
+    @Test
+    void nocIssuedForASettledLoanSendsTheSettlementClosureLetter() {
+        when(loanDirectory.closureCertificate(2L)).thenReturn(java.util.Optional.of(new byte[] {1, 2, 3}));
+        listener.onLoanNocIssued(new com.navix.common.notification.event.LoanNocIssuedEvent(
+                2L, 5L, 88L, true, Instant.now()));
+
+        ArgumentCaptor<NotificationContext> ctx = ArgumentCaptor.forClass(NotificationContext.class);
+        verify(dispatcher).dispatch(org.mockito.ArgumentMatchers.eq(NotificationType.LOAN_NOC_ISSUED), ctx.capture());
+        assertThat(ctx.getValue().attachments()).singleElement()
+                .satisfies(a -> assertThat(a.filename()).isEqualTo("DhanBoost-Settlement-Closure-Letter-2.pdf"));
+    }
+
+    @Test
+    void nocIssuedStillSendsWhenThePdfFails() {
+        when(loanDirectory.closureCertificate(2L)).thenThrow(new IllegalStateException("boom"));
+        listener.onLoanNocIssued(new com.navix.common.notification.event.LoanNocIssuedEvent(
+                2L, 5L, 88L, false, Instant.now()));
+
+        ArgumentCaptor<NotificationContext> ctx = ArgumentCaptor.forClass(NotificationContext.class);
+        verify(dispatcher).dispatch(org.mockito.ArgumentMatchers.eq(NotificationType.LOAN_NOC_ISSUED), ctx.capture());
         assertThat(ctx.getValue().attachments()).isEmpty();
     }
 

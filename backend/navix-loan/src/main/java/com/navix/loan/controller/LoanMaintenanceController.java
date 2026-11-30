@@ -9,6 +9,7 @@ import com.navix.loan.repository.LoanRepository;
 import com.navix.loan.service.RepaymentService;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -35,6 +36,7 @@ public class LoanMaintenanceController {
 
     private final RepaymentService repaymentService;
     private final LoanRepository loanRepository;
+    private final com.navix.loan.service.ClosureLetterBackfillService closureLetterBackfill;
 
     /**
      * Recompute every open loan's balance on the corrected math.
@@ -70,6 +72,29 @@ public class LoanMaintenanceController {
             }
         }
         return ApiResponse.ok(new RecomputeSummary(apply, open.size(), changed, wouldClose, closed));
+    }
+
+    /**
+     * Closure-letter backfill, preview: how many CLOSED loans exist and how many already hold a filed
+     * NOC / settlement closure letter in their documents. Reads only.
+     */
+    @GetMapping("/closure-letters")
+    public ApiResponse<com.navix.loan.service.ClosureLetterBackfillService.Status> closureLetterStatus() {
+        requireAdmin();
+        return ApiResponse.ok(closureLetterBackfill.status());
+    }
+
+    /**
+     * Closure-letter backfill, one batch: files the NOC / settlement closure letter for up to
+     * {@code limit} CLOSED loans after {@code afterLoanId}. Sends nothing to anyone; skips loans already
+     * filed and loans with unreconciled payments. Call again with {@code nextAfterLoanId} until it is null.
+     */
+    @PostMapping("/closure-letters/backfill")
+    public ApiResponse<com.navix.loan.service.ClosureLetterBackfillService.Batch> backfillClosureLetters(
+            @RequestParam(defaultValue = "0") long afterLoanId,
+            @RequestParam(defaultValue = "200") int limit) {
+        requireAdmin();
+        return ApiResponse.ok(closureLetterBackfill.run(afterLoanId, limit));
     }
 
     /**

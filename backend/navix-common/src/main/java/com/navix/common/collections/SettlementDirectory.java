@@ -43,4 +43,13 @@ public interface SettlementDirectory {
      * @return loan id → approved settlement amount in paise, for the loans that have one
      */
     Map<Long, Long> approvedSettlementAmounts(Collection<Long> loanIds);
+
+    /**
+     * The operative approved settlement in full (id, amount, approval time) — the same "most recently
+     * approved wins" rule as {@link #approvedSettlementAmount}, for the borrower's settlement letter.
+     * Defaults to empty so test doubles need not implement it.
+     */
+    default Optional<ApprovedSettlement> approvedSettlement(Long loanId) {
+        return Optional.empty();
+    }
 }

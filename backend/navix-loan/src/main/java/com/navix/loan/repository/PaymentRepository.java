@@ -21,6 +21,8 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
     /** Accountant queue: repayments awaiting proof verification, oldest first. */
     List<Payment> findByStatusOrderByIdAsc(PaymentStatus status);
 
+    boolean existsByLoanIdAndStatus(Long loanId, PaymentStatus status);
+
     /** Idempotency guard: a transaction reference is unique per loan. */
     Optional<Payment> findFirstByLoanIdAndTxnRef(Long loanId, String txnRef);
 

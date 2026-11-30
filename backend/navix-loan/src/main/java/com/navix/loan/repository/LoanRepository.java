@@ -7,6 +7,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -39,6 +40,36 @@ public interface LoanRepository extends JpaRepository<Loan, Long> {
 
     /** Live loans in any of the given statuses (the daily payment-reminder sweep). */
     List<Loan> findByStatusIn(Collection<LoanStatus> statuses);
+
+    /**
+     * Stamp the NOC as sent — a targeted UPDATE, never a whole-entity save, so the sweep cannot
+     * overwrite a balance or closing date another transaction changed under it. Guarded on
+     * {@code noc_sent_at is null}: returns 0 when it was already sent, so it can never go twice.
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update Loan l set l.nocSentAt = :at, l.nocHoldReason = null where l.id = :id and l.nocSentAt is null")
+    int markNocSent(@Param("id") Long id, @Param("at") java.time.Instant at);
+
+    /** Record why the NOC sweep held this loan back (or clear it with null); targeted, like markNocSent. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update Loan l set l.nocHoldReason = :reason where l.id = :id and l.nocSentAt is null")
+    int markNocHeld(@Param("id") Long id, @Param("reason") String reason);
+
+    /** One page of loans in a status after a cursor id, by id — the closure-letter backfill's batches. */
+    List<Loan> findByStatusAndIdGreaterThanOrderByIdAsc(LoanStatus status, Long afterId,
+                                                         org.springframework.data.domain.Pageable page);
+
+    long countByStatus(LoanStatus status);
+
+    /** Loans in {@code status} whose application already holds one of {@code docTypes} (no FKs: theta join). */
+    @Query("select count(distinct l.id) from Loan l, LoanApplication a, ApplicationDocument d"
+            + " where l.status = :status and a.loanId = l.id and d.applicationId = a.id and d.docType in :docTypes")
+    long countWithApplicationDocument(@Param("status") LoanStatus status,
+                                      @Param("docTypes") Collection<String> docTypes);
+
+    /** CLOSED loans whose NOC is due (V106) and not yet sent, oldest first — the NOC sweep's worklist. */
+    List<Loan> findByStatusAndNocSentAtIsNullAndNocDueOnLessThanEqualOrderByNocDueOnAscIdAsc(
+            LoanStatus status, java.time.LocalDate dueOn);
 
     /** Loans eligible for collections: a given set of statuses, due on or before {@code asOf}. */
     List<Loan> findByStatusInAndDueDateLessThanEqualOrderByDueDateAsc(

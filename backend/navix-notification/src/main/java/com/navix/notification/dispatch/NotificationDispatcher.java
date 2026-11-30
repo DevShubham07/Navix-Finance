@@ -48,6 +48,7 @@ public class NotificationDispatcher {
     private final BorrowerPreferenceDirectory borrowerPreferences;
     private final StaffPreferenceDirectory staffPreferences;
     private final BorrowerContactDirectory borrowerContacts;
+    private final com.navix.notification.email.EmailAttachmentArchive attachmentArchive;
     private final Map<NotificationChannel, ChannelSender> senders = new EnumMap<>(NotificationChannel.class);
 
     public NotificationDispatcher(TemplateRenderer renderer, AudienceResolver audienceResolver,
@@ -56,6 +57,7 @@ public class NotificationDispatcher {
                                   LoanDirectory loanDirectory, BorrowerPreferenceDirectory borrowerPreferences,
                                   StaffPreferenceDirectory staffPreferences,
                                   BorrowerContactDirectory borrowerContacts,
+                                  com.navix.notification.email.EmailAttachmentArchive attachmentArchive,
                                   List<ChannelSender> channelSenders) {
         this.renderer = renderer;
         this.audienceResolver = audienceResolver;
@@ -65,6 +67,7 @@ public class NotificationDispatcher {
         this.borrowerPreferences = borrowerPreferences;
         this.staffPreferences = staffPreferences;
         this.borrowerContacts = borrowerContacts;
+        this.attachmentArchive = attachmentArchive;
         for (ChannelSender sender : channelSenders) {
             senders.put(sender.channel(), sender);
         }
@@ -155,6 +158,8 @@ public class NotificationDispatcher {
                     && ctx.attachments() != null && !ctx.attachments().isEmpty()) {
                 message = new RenderedMessage(message.channel(), message.subject(), message.body(),
                         message.smsTemplateKey(), ctx.attachments());
+                // Keep an immutable copy of exactly what is sent, and say so on the delivery row (V107).
+                d.setAttachments(attachmentArchive.archive(notification.getId(), ctx.attachments()));
             }
             ChannelSender sender = senders.get(channel);
             if (message == null) {

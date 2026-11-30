@@ -67,7 +67,13 @@ public final class LoanDtos {
             /** When the loan was settled in full (V50). Null while it is still running. */
             LocalDate closedOn,
             /** Penalty-free days after the due date this loan was written with (1 on legacy loans, V90). */
-            int graceDays) {
+            int graceDays,
+            /** First day the NOC e-mail may go out (V106); null for an open loan or one closed before V106. */
+            LocalDate nocDueOn,
+            /** When the NOC e-mail was dispatched (V106); null until then. */
+            java.time.Instant nocSentAt,
+            /** Why the daily NOC pass last held it back ({@code NocService.HoldReason}); null when clear. */
+            String nocHoldReason) {
 
         public static LoanView of(Loan l) {
             return of(l, l.getOutstanding(), l.getStatus());
@@ -82,7 +88,8 @@ public final class LoanDtos {
             return new LoanView(l.getId(), l.getCustomerId(), l.getPrincipal(), l.getProcessingFee(),
                     l.getGst(), l.getNetDisbursed(), l.getDailyInterestRate(), l.getDisbursedOn(),
                     l.getDueDate(), l.getTotalRepayable(), outstandingPaise, status,
-                    l.getDisbursalTxnRef(), l.getClosedOn(), l.getGraceDays());
+                    l.getDisbursalTxnRef(), l.getClosedOn(), l.getGraceDays(),
+                    l.getNocDueOn(), l.getNocSentAt(), l.getNocHoldReason());
         }
     }
 

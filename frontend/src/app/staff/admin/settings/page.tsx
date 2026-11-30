@@ -7,6 +7,7 @@ import { ToggleRow } from "@/components/ui/toggle-row";
 import { PageHeader } from "@/components/staff/staff-ui";
 import { errMessage, useStaffMe, useCan, NoAccessNotice } from "@/components/staff/live-pipeline";
 import { PaymentSettingsForm } from "@/components/staff/payment-settings-form";
+import { ClosureLetterBackfill } from "@/components/staff/closure-letter-backfill";
 import { adminApi } from "@/lib/api/applications";
 import { intakeSwitchApi } from "@/lib/api/intake-switch";
 import { paymentGatewayApi } from "@/lib/api/payment-gateway";
@@ -207,6 +208,8 @@ export default function AdminSettingsPage() {
           </>
         ) : null}
       </section>
+
+      <ClosureLetterBackfill />
 
       <section>
         <h2 className="mb-1 text-lg font-semibold text-navy">Payment settings</h2>
