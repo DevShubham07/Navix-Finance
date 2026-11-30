@@ -148,7 +148,8 @@ public class ApplicationController {
     private List<LoanApplication> scopeToActor(List<LoanApplication> apps, boolean mine) {
         var actor = ActorContext.get();
         String role = actor.effectiveRole();
-        if (apps.isEmpty() || !("COLLECTION_EXECUTIVE".equals(role) || (mine && "DISBURSEMENT_HEAD".equals(role)))) {
+        boolean caseScoped = "COLLECTION_EXECUTIVE".equals(role) || "RECOVERY_EXECUTIVE".equals(role);
+        if (apps.isEmpty() || !(caseScoped || (mine && "DISBURSEMENT_HEAD".equals(role)))) {
             return apps;
         }
         Long me;
@@ -157,8 +158,10 @@ public class ApplicationController {
         } catch (RuntimeException e) {
             return List.of();
         }
-        if ("COLLECTION_EXECUTIVE".equals(role)) {
-            java.util.Set<Long> myLoans = collectionCaseDirectory.loanIdsAssignedTo(me);
+        if (caseScoped) {
+            java.util.Set<Long> myLoans = "RECOVERY_EXECUTIVE".equals(role)
+                    ? collectionCaseDirectory.loanIdsInRecoveryAssignedTo(me)
+                    : collectionCaseDirectory.loanIdsAssignedTo(me);
             return apps.stream().filter(a -> a.getLoanId() != null && myLoans.contains(a.getLoanId())).toList();
         }
         Map<Long, ApplicationActorDirectory.HandledBy> handled =
@@ -535,7 +538,7 @@ public class ApplicationController {
         String role = ActorContext.get() == null ? null : ActorContext.get().role();
         if (role == null || !MANDATE_INVITE_ROLES.contains(role)) {
             throw new BusinessException("FORBIDDEN_ROLE",
-                    "This action requires role COLLECTION_HEAD, COLLECTION_EXECUTIVE, DISBURSEMENT_HEAD or ADMIN");
+                    "This action requires a Collection or Recovery role, DISBURSEMENT_HEAD or ADMIN");
         }
         assertMandateVisible(id);
         return ApiResponse.ok(java.util.Map.of("link", mandateService.invite(id)));
@@ -563,7 +566,7 @@ public class ApplicationController {
         String role = ActorContext.get() == null ? null : ActorContext.get().role();
         if (role == null || !MANDATE_INVITE_ROLES.contains(role)) {
             throw new BusinessException("FORBIDDEN_ROLE",
-                    "This action requires role COLLECTION_HEAD, COLLECTION_EXECUTIVE, DISBURSEMENT_HEAD or ADMIN");
+                    "This action requires a Collection or Recovery role, DISBURSEMENT_HEAD or ADMIN");
         }
         assertMandateVisible(id);
         return ApiResponse.ok(mandateService.refresh(id));
@@ -580,7 +583,7 @@ public class ApplicationController {
         String role = ActorContext.get() == null ? null : ActorContext.get().role();
         if (role == null || !MANDATE_CANCEL_ROLES.contains(role)) {
             throw new BusinessException("FORBIDDEN_ROLE",
-                    "This action requires role COLLECTION_HEAD, DISBURSEMENT_HEAD or ADMIN");
+                    "This action requires role COLLECTION_HEAD, RECOVERY_HEAD, DISBURSEMENT_HEAD or ADMIN");
         }
         assertMandateVisible(id);
         return ApiResponse.ok(mandateService.cancel(id, mandateId,
@@ -597,7 +600,7 @@ public class ApplicationController {
         String role = ActorContext.get() == null ? null : ActorContext.get().role();
         if (role == null || !MANDATE_CANCEL_ROLES.contains(role)) {
             throw new BusinessException("FORBIDDEN_ROLE",
-                    "This action requires role COLLECTION_HEAD, DISBURSEMENT_HEAD or ADMIN");
+                    "This action requires role COLLECTION_HEAD, RECOVERY_HEAD, DISBURSEMENT_HEAD or ADMIN");
         }
         assertMandateVisible(id);
         com.navix.loan.service.MandateService.CancelReason reason;
@@ -621,7 +624,7 @@ public class ApplicationController {
         String role = ActorContext.get() == null ? null : ActorContext.get().role();
         if (role == null || !MANDATE_CANCEL_ROLES.contains(role)) {
             throw new BusinessException("FORBIDDEN_ROLE",
-                    "This action requires role COLLECTION_HEAD, DISBURSEMENT_HEAD or ADMIN");
+                    "This action requires role COLLECTION_HEAD, RECOVERY_HEAD, DISBURSEMENT_HEAD or ADMIN");
         }
         assertMandateVisible(id);
         return ApiResponse.ok(mandateService.changeAccount(id, req == null ? null : req.accountNumber(),
@@ -671,10 +674,11 @@ public class ApplicationController {
     }
 
     private static final java.util.Set<String> MANDATE_CANCEL_ROLES = java.util.Set.of(
-            "COLLECTION_HEAD", "DISBURSEMENT_HEAD", "ADMIN");
+            "COLLECTION_HEAD", "RECOVERY_HEAD", "DISBURSEMENT_HEAD", "ADMIN");
 
     private static final java.util.Set<String> MANDATE_INVITE_ROLES = java.util.Set.of(
-            "COLLECTION_HEAD", "COLLECTION_EXECUTIVE", "DISBURSEMENT_HEAD", "ADMIN");
+            "COLLECTION_HEAD", "COLLECTION_EXECUTIVE", "RECOVERY_HEAD", "RECOVERY_EXECUTIVE",
+            "DISBURSEMENT_HEAD", "ADMIN");
 
     /** DISBURSEMENT_HEAD/ADMIN: let a BANK_UNSUPPORTED file through the mandate gate (reason required). */
     @PostMapping("/{id}/mandate/override")

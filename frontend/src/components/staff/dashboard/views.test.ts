@@ -3,20 +3,23 @@ import { STAFF_ROLES } from "@/lib/auth/rbac";
 import { allowedViews, defaultView, resolveView, showsStrip } from "./views";
 
 describe("allowedViews", () => {
-  it("ADMIN gets all eight, led by the admin overview", () => {
+  it("ADMIN gets all ten, led by the admin overview", () => {
     const v = allowedViews("ADMIN");
-    expect(v).toHaveLength(8);
+    expect(v).toHaveLength(10);
+    expect(v).toContain("RECOVERY_HEAD");
+    expect(v).toContain("RECOVERY_EXECUTIVE");
     expect(v[0]).toBe("ADMIN");
   });
 
   it("a Head gets its own view plus its executive view, nothing else", () => {
     expect(allowedViews("CREDIT_HEAD")).toEqual(["CREDIT_HEAD", "CREDIT_EXECUTIVE"]);
     expect(allowedViews("COLLECTION_HEAD")).toEqual(["COLLECTION_HEAD", "COLLECTION_EXECUTIVE"]);
+    expect(allowedViews("RECOVERY_HEAD")).toEqual(["RECOVERY_HEAD", "RECOVERY_EXECUTIVE"]);
   });
 
   it("every other role gets only itself; DSA gets none", () => {
     for (const r of STAFF_ROLES) {
-      if (r === "ADMIN" || r === "CREDIT_HEAD" || r === "COLLECTION_HEAD" || r === "DSA") continue;
+      if (r === "ADMIN" || r === "CREDIT_HEAD" || r === "COLLECTION_HEAD" || r === "RECOVERY_HEAD" || r === "DSA") continue;
       expect(allowedViews(r)).toEqual([r]);
     }
     expect(allowedViews("DSA")).toEqual([]);

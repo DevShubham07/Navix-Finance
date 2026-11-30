@@ -25,7 +25,16 @@ public record NotificationContext(
         String actorId,
         String actorRole,
         Map<String, Object> model,
-        List<EmailAttachment> attachments) {
+        List<EmailAttachment> attachments,
+        boolean recoveryStage) {
+
+    /** Without the stage flag — the shape before the Recovery desk (collection stage). */
+    public NotificationContext(Long customerId, Long applicationId, Long loanId, UUID caseId, Long assignedExecutiveId,
+                               Long staffSubjectId, ContactInfo explicitStaffSubject, String actorId, String actorRole,
+                               Map<String, Object> model, List<EmailAttachment> attachments) {
+        this(customerId, applicationId, loanId, caseId, assignedExecutiveId, staffSubjectId, explicitStaffSubject,
+                actorId, actorRole, model, attachments, false);
+    }
 
     public static Builder builder() {
         return new Builder();
@@ -44,6 +53,7 @@ public record NotificationContext(
         private String actorRole;
         private final Map<String, Object> model = new HashMap<>();
         private List<EmailAttachment> attachments = List.of();
+        private boolean recoveryStage;
 
         public Builder customerId(Long v) { this.customerId = v; return this; }
         public Builder applicationId(Long v) { this.applicationId = v; return this; }
@@ -54,6 +64,8 @@ public record NotificationContext(
         public Builder explicitStaffSubject(ContactInfo v) { this.explicitStaffSubject = v; return this; }
         public Builder actorId(String v) { this.actorId = v; return this; }
         public Builder actorRole(String v) { this.actorRole = v; return this; }
+        /** The loan is in the RECOVERY stage (DPD 8+): the *_STAGE_* policies resolve to the Recovery team. */
+        public Builder recoveryStage(boolean v) { this.recoveryStage = v; return this; }
         public Builder attachments(List<EmailAttachment> v) { this.attachments = v == null ? List.of() : v; return this; }
 
         public Builder put(String key, Object value) {
@@ -63,7 +75,7 @@ public record NotificationContext(
 
         public NotificationContext build() {
             return new NotificationContext(customerId, applicationId, loanId, caseId, assignedExecutiveId,
-                    staffSubjectId, explicitStaffSubject, actorId, actorRole, model, attachments);
+                    staffSubjectId, explicitStaffSubject, actorId, actorRole, model, attachments, recoveryStage);
         }
     }
 }

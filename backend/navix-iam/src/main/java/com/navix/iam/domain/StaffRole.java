@@ -17,6 +17,14 @@ public enum StaffRole {
     COLLECTION_HEAD,
     COLLECTION_EXECUTIVE,
     /**
+     * Recovery Head — the Collection Head's twin for the RECOVERY stage: a loan more than 7 days past
+     * due (DPD 8+, {@code CollectionStage.RECOVERY_START_DPD}). Assigns recovery cases, approves
+     * recovery settlements and field payments. Holds no authority over collection-stage loans.
+     */
+    RECOVERY_HEAD,
+    /** Recovery Executive — works their own recovery-stage cases (DPD 8+), like a Collection Executive. */
+    RECOVERY_EXECUTIVE,
+    /**
      * Telecaller — calls the lead list and logs the outcome. Deliberately holds NO lifecycle
      * authority (no KYC/credit/disbursement/collections step); it only views customers and
      * writes call logs + remarks, so it never participates in maker-checker or SoD.

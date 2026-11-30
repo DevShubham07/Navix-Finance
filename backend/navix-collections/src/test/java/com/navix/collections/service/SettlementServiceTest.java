@@ -381,7 +381,7 @@ class SettlementServiceTest {
     void proposeOnAnUnassignedCaseIsRefused() {
         ActorContext.set(OFFICER);
         org.mockito.Mockito.doThrow(new BusinessException("CASE_NOT_ASSIGNED", "no"))
-                .when(collectionsService).assertCaseAccessible(caseId);
+                .when(collectionsService).assertCaseActionable(caseId);
 
         assertThatThrownBy(() -> service.propose(caseId, 1L)).isInstanceOf(BusinessException.class);
         verify(settlementRepository, never()).save(any());

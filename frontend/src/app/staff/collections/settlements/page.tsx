@@ -9,6 +9,7 @@ import { PeriodPicker } from "@/components/staff/period-picker";
 import { rangeFor, type Range } from "@/lib/period";
 import { errMessage, PermissionGate } from "@/components/staff/live-pipeline";
 import { useStaffMe } from "@/components/staff/pipeline/hooks";
+import { canActOnStage, stageLockReason } from "@/lib/collections/stage";
 import { pageTitleFor } from "@/components/staff/staff-nav";
 import { ExportMenu } from "@/components/staff/export-menu";
 import { collectionsApi, paiseToINR, type SettlementView, type SettlementStatusName } from "@/lib/api/applications";
@@ -516,9 +517,19 @@ export default function CollectionsSettlementsPage() {
                           // the role + proposer≠approver SoD too.
                           <PermissionGate
                             permission="collections:manage"
-                            fallback={<span className="text-xs italic text-muted">Awaiting Collection Head</span>}
+                            fallback={
+                              <span className="text-xs italic text-muted">
+                                Awaiting {s.stage === "RECOVERY" ? "Recovery Head" : "Collection Head"}
+                              </span>
+                            }
                           >
-                            {isOwnSettlementProposal(s, myId) ? (
+                            {!canActOnStage(me?.role, s.stage) ? (
+                              // The other team's loan (Recovery from DPD 8): the server would refuse
+                              // with RECOVERY_STAGE / COLLECTION_STAGE, so show whose decision it is.
+                              <span className="text-xs italic text-muted" title={s.stage ? stageLockReason(s.stage) : undefined}>
+                                Awaiting {s.stage === "RECOVERY" ? "Recovery Head" : "Collection Head"}
+                              </span>
+                            ) : isOwnSettlementProposal(s, myId) ? (
                               // The server would refuse either button with SOD_VIOLATION — say so up
                               // front instead of offering two actions that cannot succeed.
                               <span className="text-xs italic text-muted">

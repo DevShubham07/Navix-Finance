@@ -14,9 +14,10 @@ public final class ActingRole {
 
     private static final Map<String, Set<String>> ALLOWED = Map.of(
             "ADMIN", Set.of("CREDIT_HEAD", "CREDIT_EXECUTIVE", "DISBURSEMENT_HEAD", "ACCOUNTANT",
-                    "COLLECTION_HEAD", "COLLECTION_EXECUTIVE", "TELECALLER"),
+                    "COLLECTION_HEAD", "COLLECTION_EXECUTIVE", "RECOVERY_HEAD", "RECOVERY_EXECUTIVE", "TELECALLER"),
             "CREDIT_HEAD", Set.of("CREDIT_EXECUTIVE"),
-            "COLLECTION_HEAD", Set.of("COLLECTION_EXECUTIVE"));
+            "COLLECTION_HEAD", Set.of("COLLECTION_EXECUTIVE"),
+            "RECOVERY_HEAD", Set.of("RECOVERY_EXECUTIVE"));
 
     private ActingRole() {}
 

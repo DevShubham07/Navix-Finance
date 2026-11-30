@@ -586,9 +586,10 @@ class CollectionsServiceTest {
     @Test
     void executiveWorklistKeepsOnlyOwnCases() {
         actAs("9", "COLLECTION_EXECUTIVE", null);
-        LoanSummary mine = loanSummary(2L, LocalDate.now(IST).minusDays(9));
-        LoanSummary theirs = loanSummary(3L, LocalDate.now(IST).minusDays(9));
-        LoanSummary none = loanSummary(4L, LocalDate.now(IST).minusDays(9));
+        // DPD 5: still the Collection stage (from DPD 8 the case is the recovery officer's).
+        LoanSummary mine = loanSummary(2L, LocalDate.now(IST).minusDays(5));
+        LoanSummary theirs = loanSummary(3L, LocalDate.now(IST).minusDays(5));
+        LoanSummary none = loanSummary(4L, LocalDate.now(IST).minusDays(5));
         when(loanDirectory.listCollectible(any())).thenReturn(java.util.List.of(mine, theirs, none));
         when(caseRepository.findByLoanIdIn(any())).thenReturn(java.util.List.of(
                 caseFor(2L, 9L), caseFor(3L, 8L)));

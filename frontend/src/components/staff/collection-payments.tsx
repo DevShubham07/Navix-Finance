@@ -17,6 +17,8 @@ import {
   type CollectionPaymentView,
 } from "@/lib/api/applications";
 import { formatDateTime } from "@/lib/utils";
+import { useStaffMe } from "@/components/staff/pipeline/hooks";
+import { canActOnStage, stageLockReason } from "@/lib/collections/stage";
 import { parsePositiveRupees, sanitizeRupeeInput } from "@/lib/collections/rupee-amount-input";
 
 /**
@@ -252,6 +254,7 @@ export function CollectionPaymentApprovalQueue() {
 
 /** The Collection Head's approve / reject on a settlement payment (remarks mandatory on reject). */
 function HeadActions({ payment, onDone }: { payment: CollectionPaymentView; onDone: () => unknown }) {
+  const role = useStaffMe().data?.role;
   const [remarks, setRemarks] = React.useState("");
   const m = useMutation({
     mutationFn: (approve: boolean) =>
@@ -264,6 +267,15 @@ function HeadActions({ payment, onDone }: { payment: CollectionPaymentView; onDo
     },
   });
 
+  // A Recovery-stage payment (DPD 8+) is the Recovery Head's, a Collection-stage one the Collection
+  // Head's; the other Head reads it but the server would refuse the decision.
+  if (!canActOnStage(role, payment.stage)) {
+    return (
+      <span className="text-xs italic text-muted" title={payment.stage ? stageLockReason(payment.stage) : undefined}>
+        Awaiting {payment.stage === "RECOVERY" ? "Recovery Head" : "Collection Head"}
+      </span>
+    );
+  }
   return (
     <div className="w-full max-w-sm">
       <label className="mb-1 block text-xs font-medium text-muted">Remarks (required to reject)</label>

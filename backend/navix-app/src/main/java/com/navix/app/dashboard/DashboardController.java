@@ -42,6 +42,20 @@ import org.springframework.web.bind.annotation.RestController;
 public class DashboardController {
 
     private final DashboardService service;
+    private final RecoveryDashboardService recovery;
+
+    /**
+     * The Recovery dashboard — loans more than 7 days past due (DPD 8+). Views ADMIN, RECOVERY_HEAD and
+     * RECOVERY_EXECUTIVE (the last scoped to the officer's own cases).
+     */
+    @GetMapping("/recovery")
+    public ApiResponse<RecoveryDashboardService.Recovery> recovery(@RequestParam String view,
+                                                                    @RequestParam(required = false) String from,
+                                                                    @RequestParam(required = false) String to,
+                                                                    @RequestParam(required = false) String staffIds) {
+        LocalDate[] p = DashboardService.period(from, to);
+        return ApiResponse.ok(recovery.recovery(scope(view, staffIds), p[0], p[1]));
+    }
 
     @GetMapping("/snapshot")
     public ApiResponse<Snapshot> snapshot(@RequestParam String view, @RequestParam(required = false) String from,

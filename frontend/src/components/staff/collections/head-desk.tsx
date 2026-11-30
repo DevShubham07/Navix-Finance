@@ -35,6 +35,8 @@ import {
 import { BLANK } from "@/lib/staff/column-filter-match";
 import { worklistDueCue, worklistDueLabel } from "@/lib/collections/worklist-due";
 import { formatDate } from "@/lib/utils";
+import Link from "next/link";
+import { isRecoveryRole, type CollectionStage } from "@/lib/collections/stage";
 
 /** The most unassigned loans the panel lists; the header count is the server's full total. */
 const UNASSIGNED_PAGE_SIZE = 200;
@@ -134,14 +136,27 @@ function PanelShell({
   );
 }
 
-function NeedsAssignmentPanel({ collapsed, onToggle, now }: { collapsed: boolean; onToggle: () => void; now: Date }) {
+function NeedsAssignmentPanel({
+  collapsed,
+  onToggle,
+  now,
+  stage,
+}: {
+  collapsed: boolean;
+  onToggle: () => void;
+  now: Date;
+  /** The Head's own stage (COLLECTION up to DPD 7, RECOVERY from DPD 8); undefined = both (Admin). */
+  stage?: CollectionStage;
+}) {
   // The register's own "Unallocated" filter, so this panel and the officer column's checklist agree on
   // what unassigned means; due date ascending IS most-overdue-first (see `sortUnassigned`).
   const q = useQuery({
-    queryKey: ["collections-worklist", "unassigned"],
+    queryKey: ["collections-worklist", "unassigned", stage ?? "ALL"],
     queryFn: () =>
       collectionsApi.worklistPage({
-        filters: { "f.officerName": `in:${BLANK}`, sort: "dueDate", dir: "asc" },
+        // Only the loans this Head can assign: a Collection Head's unallocated recovery-stage loans
+        // belong to the Recovery Head's queue, not theirs.
+        filters: { "f.officerName": `in:${BLANK}`, sort: "dueDate", dir: "asc", ...(stage ? { stage } : {}) },
         page: 1,
         size: UNASSIGNED_PAGE_SIZE,
       }),
@@ -194,7 +209,12 @@ function NeedsAssignmentPanel({ collapsed, onToggle, now }: { collapsed: boolean
                     </td>
                     <td className="num font-mono font-semibold">{paiseToINR(w.loan?.outstandingPaise)}</td>
                     <td>
-                      <InlineOfficerSelect loanId={w.loanId} officerId={w.assignedOfficerId} officerName={w.assignedOfficerName} />
+                      <InlineOfficerSelect
+                        loanId={w.loanId}
+                        officerId={w.assignedOfficerId}
+                        officerName={w.assignedOfficerName}
+                        stage={w.stage}
+                      />
                     </td>
                   </tr>
                 );
@@ -383,19 +403,36 @@ export function CollectionsHeadDesk({ onFilterOfficer }: { onFilterOfficer?: (st
 
   if (!show) return null;
   // The Admin working role reads the whole book; a (real or working) Collection Head reads their desk.
+  // A Recovery Head's desk is the recovery stage (DPD 8+); their team figures live on the Recovery
+  // dashboard, which tracks recovery officers (the Team-today panel counts collection officers).
+  const recovery = isRecoveryRole(me.role);
   const view: DashView = me.role === "ADMIN" ? "ADMIN" : "COLLECTION_HEAD";
+  const stage: CollectionStage | undefined = me.role === "ADMIN" ? undefined : recovery ? "RECOVERY" : "COLLECTION";
   const now = new Date();
 
   return (
     <div className="mb-4 grid gap-3 lg:grid-cols-2" data-testid="collections-head-desk">
-      <NeedsAssignmentPanel collapsed={collapsed.assign} onToggle={() => toggle("assign")} now={now} />
-      <TeamTodayPanel
-        collapsed={collapsed.team}
-        onToggle={() => toggle("team")}
-        view={view}
-        now={now}
-        onFilterOfficer={onFilterOfficer}
-      />
+      <NeedsAssignmentPanel collapsed={collapsed.assign} onToggle={() => toggle("assign")} now={now} stage={stage} />
+      {recovery ? (
+        <section className="rounded-lg border border-line bg-white p-4 text-sm">
+          <p className="m-0 font-semibold text-navy">Recovery team today</p>
+          <p className="mt-1 text-muted">
+            Open cases, promises to pay due today, broken promises and recovered money per executive are on
+            the Recovery dashboard.
+          </p>
+          <Link href="/staff/dashboard" className="btn btn-sm btn-outline mt-3">
+            Open Recovery dashboard
+          </Link>
+        </section>
+      ) : (
+        <TeamTodayPanel
+          collapsed={collapsed.team}
+          onToggle={() => toggle("team")}
+          view={view}
+          now={now}
+          onFilterOfficer={onFilterOfficer}
+        />
+      )}
     </div>
   );
 }

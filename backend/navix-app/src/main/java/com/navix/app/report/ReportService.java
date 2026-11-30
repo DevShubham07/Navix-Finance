@@ -402,6 +402,8 @@ public class ReportService {
                 {"ACCOUNTANT", "Verifies or rejects repayments customers report; keeps the transactions ledger."},
                 {"COLLECTION_HEAD", "Runs collections: assigns cases, approves settlements and payments."},
                 {"COLLECTION_EXECUTIVE", "Calls overdue customers, logs interactions, records payments, proposes settlements."},
+                {"RECOVERY_HEAD", "Runs recovery for loans more than 7 days past due (DPD 8+): assigns cases, approves settlements and payments."},
+                {"RECOVERY_EXECUTIVE", "Works recovery cases (DPD 8+): calls, logs interactions, records payments, proposes settlements."},
                 {"TELECALLER", "Calls leads and logs outcomes; no say in loan decisions."},
                 {"DSA", "External agent who brings leads and earns 3.5% of net disbursed on a lead's first repaid loan."},
         };
@@ -570,8 +572,13 @@ public class ReportService {
     /** Disbursed loans matching {@code where} (SQL over alias {@code l}, bound by {@code params}), priced as of today. */
     private List<Position> positionsWhere(String where, MapSqlParameterSource params) {
         String sql = "with " + PROF_CTE + """
-                , cc as (select distinct on (loan_id) loan_id, assigned_officer_id from collection_case
+                , cc0 as (select distinct on (loan_id) loan_id, assigned_officer_id, recovery_officer_id from collection_case
                          order by loan_id, created_at desc)
+                , cc as (select cc0.loan_id,
+                                -- The owner in the loan's live stage: Recovery from DPD 8 (CollectionStage).
+                                case when cast((now() at time zone 'Asia/Kolkata') as date) - l0.due_date >= 8
+                                     then cc0.recovery_officer_id else cc0.assigned_officer_id end as assigned_officer_id
+                         from cc0 join loan l0 on l0.id = cc0.loan_id)
                 select l.id, l.customer_id, pr.full_name, pr.mobile, cast(l.status as text) status, l.disbursed_on,
                        l.due_date, l.closed_on, l.principal, su.name officer, pr.employer,
                        coalesce(l.total_repayable, 0), cc.assigned_officer_id, l.grace_days
@@ -1356,16 +1363,27 @@ public class ReportService {
                 Column.money("outstanding", "Balance on open cases (Rs.)"), Column.number("payments", "Payments collected"),
                 Column.money("collected", "Collected in period (Rs.)"), Column.number("closed", "Loans closed in period"));
         String sql = """
-                with own as (select distinct on (loan_id) loan_id, assigned_officer_id sid from collection_case
-                             where assigned_officer_id is not null order by loan_id, created_at desc),
-                     pay as (select o.sid, count(*) n, sum(p.amount) amt from payment p join own o on o.loan_id = p.loan_id
-                             where p.status = 'VERIFIED' and %s group by o.sid),
-                     cl as (select o.sid, count(*) n from loan l join own o on o.loan_id = l.id
-                            where l.closed_on is not null and %s group by o.sid)
+                with own0 as (select distinct on (loan_id) loan_id, assigned_officer_id, recovery_officer_id
+                              from collection_case order by loan_id, created_at desc),
+                     own as (select loan_id, assigned_officer_id sid from own0 where assigned_officer_id is not null
+                             union all
+                             select loan_id, recovery_officer_id sid from own0 where recovery_officer_id is not null),
+                     -- Money and closures count for whoever owned the case in the loan's stage ON THAT DAY:
+                     -- the collection officer up to DPD 7, the recovery officer from DPD 8 (CollectionStage).
+                     pay as (select case when p.paid_on - l.due_date >= 8 and o.recovery_officer_id is not null
+                                         then o.recovery_officer_id else o.assigned_officer_id end sid,
+                                    count(*) n, sum(p.amount) amt
+                             from payment p join own0 o on o.loan_id = p.loan_id join loan l on l.id = p.loan_id
+                             where p.status = 'VERIFIED' and %s group by 1),
+                     cl as (select case when l.closed_on - l.due_date >= 8 and o.recovery_officer_id is not null
+                                        then o.recovery_officer_id else o.assigned_officer_id end sid, count(*) n
+                            from loan l join own0 o on o.loan_id = l.id
+                            where l.closed_on is not null and %s group by 1)
                 select su.id, su.name, su.role, coalesce(pay.n, 0), coalesce(pay.amt, 0), coalesce(cl.n, 0)
                 from staff_user su
                 left join pay on pay.sid = su.id left join cl on cl.sid = su.id
-                where su.role in ('COLLECTION_HEAD', 'COLLECTION_EXECUTIVE') or su.id in (select sid from own)
+                where su.role in ('COLLECTION_HEAD', 'COLLECTION_EXECUTIVE', 'RECOVERY_HEAD', 'RECOVERY_EXECUTIVE')
+                   or su.id in (select sid from own)
                 order by 5 desc, 2
                 """.formatted(p.on("p.paid_on"), p.on("l.closed_on"));
         Map<Long, long[]> open = new HashMap<>();
@@ -1383,7 +1401,8 @@ public class ReportService {
         return totalled(cols, rows, List.of(new Fact("Officers", (long) rows.size(), ColumnType.NUMBER),
                 new Fact("Collected in period", sum(rows, 6), ColumnType.MONEY),
                 new Fact("Balance on open cases", sum(rows, 4), ColumnType.MONEY)),
-                List.of("A loan counts for the officer on its most recent collection case."));
+                List.of("A loan counts for the officer on its most recent collection case: its collection officer"
+                        + " up to 7 days past due, its recovery officer once it is more than 7 days past due."));
     }
 
     private Table incomeRealised(Period p) {

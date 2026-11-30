@@ -43,6 +43,23 @@ public class CollectionCase {
     @Column(name = "assigned_officer_id")
     private Long assignedOfficerId;
 
+    /**
+     * The Recovery Executive who owns the case once the loan is in the RECOVERY stage (DPD 8+, see
+     * {@link com.navix.common.collections.CollectionStage}). Null = "Unallocated" in the Recovery Head's
+     * queue. {@link #assignedOfficerId} is untouched by the handoff, so collections history stays put.
+     */
+    @Column(name = "recovery_officer_id")
+    private Long recoveryOfficerId;
+
+    /** When {@link #recoveryOfficerId} was last set. */
+    @Column(name = "recovery_assigned_at")
+    private Instant recoveryAssignedAt;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
+
+    /** The officer who owns the case in {@code stage}: the collection or the recovery officer. */
+    public Long ownerFor(com.navix.common.collections.CollectionStage stage) {
+        return stage == com.navix.common.collections.CollectionStage.RECOVERY ? recoveryOfficerId : assignedOfficerId;
+    }
 }

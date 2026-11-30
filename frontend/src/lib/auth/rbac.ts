@@ -15,6 +15,11 @@ export const STAFF_ROLES = [
   "ACCOUNTANT",
   "COLLECTION_HEAD",
   "COLLECTION_EXECUTIVE",
+  // Recovery: the Collection desk's twin for loans MORE THAN 7 DAYS past due (DPD 8+). Same screens and
+  // powers as the Collection Head / Executive, applied to the recovery stage only — see
+  // lib/collections/stage.ts and the backend CollectionStage.
+  "RECOVERY_HEAD",
+  "RECOVERY_EXECUTIVE",
   "TELECALLER",
   "DSA",
   "ADMIN",
@@ -30,6 +35,8 @@ export const STAFF_ROLE_LABELS: Record<StaffRole, string> = {
   ACCOUNTANT: "Accountant",
   COLLECTION_HEAD: "Collection Head",
   COLLECTION_EXECUTIVE: "Collection Executive",
+  RECOVERY_HEAD: "Recovery Head",
+  RECOVERY_EXECUTIVE: "Recovery Executive",
   TELECALLER: "Telecaller",
   DSA: "DSA",
   ADMIN: "Administrator",
@@ -113,7 +120,10 @@ export type Permission =
   | "collections:overview"
   // Send approved SMS / WhatsApp templates to customers and read the send log. ADMIN only (backend
   // CustomerMessageController is requireRole("ADMIN")); shown only in the Admin working role.
-  | "message:send";
+  | "message:send"
+  // The Recovery dashboard (loans more than 7 days past due) as a page of its own. ADMIN only — a
+  // Recovery Head / Executive gets it as their Dashboard view instead.
+  | "recovery:dashboard";
 
 /** Static role -> permission mapping. TODO: confirm against backend authz. */
 const ROLE_PERMISSIONS: Record<StaffRole, Permission[]> = {
@@ -160,6 +170,21 @@ const ROLE_PERMISSIONS: Record<StaffRole, Permission[]> = {
     "leads:import",
   ],
   COLLECTION_EXECUTIVE: ["collections:interact", "mandate:debit", "customer:view", "loan:pipeline", "leads:import"],
+  // The Recovery desk holds exactly the Collection desk's tokens: the same screens, narrowed by the
+  // backend to the recovery stage (DPD 8+). Which loans a button acts on is decided per row by
+  // lib/collections/stage.ts (canActOnStage), mirroring the server's RECOVERY_STAGE/COLLECTION_STAGE refusal.
+  RECOVERY_HEAD: [
+    "collections:manage",
+    "mandate:debit",
+    "customer:view",
+    "customer:view:all",
+    "customer:assign",
+    "loan:pipeline",
+    "loan:register",
+    "collections:overview",
+    "leads:import",
+  ],
+  RECOVERY_EXECUTIVE: ["collections:interact", "mandate:debit", "customer:view", "loan:pipeline", "leads:import"],
   // Telecaller: view customers, enter DSA-style leads, disposition calls, self-assign chase-up
   // work off the telecalling queue. No lifecycle permission.
   TELECALLER: ["customer:view", "leads:manage", "customer:assign", "leads:import"],
@@ -197,6 +222,7 @@ const ROLE_PERMISSIONS: Record<StaffRole, Permission[]> = {
     "dsa:manage",
     "leads:import",
     "message:send",
+    "recovery:dashboard",
   ],
 };
 
@@ -218,10 +244,13 @@ export const WORKING_ROLES: Partial<Record<StaffRole, readonly StaffRole[]>> = {
     "ACCOUNTANT",
     "COLLECTION_HEAD",
     "COLLECTION_EXECUTIVE",
+    "RECOVERY_HEAD",
+    "RECOVERY_EXECUTIVE",
     "TELECALLER",
   ],
   CREDIT_HEAD: ["CREDIT_HEAD", "CREDIT_EXECUTIVE"],
   COLLECTION_HEAD: ["COLLECTION_HEAD", "COLLECTION_EXECUTIVE"],
+  RECOVERY_HEAD: ["RECOVERY_HEAD", "RECOVERY_EXECUTIVE"],
 };
 
 export function workingRolesFor(real: StaffRole): readonly StaffRole[] {
@@ -251,6 +280,7 @@ const ADMIN_ROLE_PERMISSIONS: Permission[] = [
   "document:upload",
   "leads:import",
   "message:send",
+  "recovery:dashboard",
   // The Mandate tab's actions (cancel a mandate or debit, invite, re-check, the BANK_UNSUPPORTED override,
   // debit now). Used nowhere else, and the backend already allows ADMIN all of them; without these the
   // Admin view showed the tab with every button missing, including on the Mandates & debits console.
@@ -279,7 +309,9 @@ export const ROLE_META: Record<StaffRole, { purpose: string }> = {
   DISBURSEMENT_HEAD: { purpose: "Release approved loans" },
   ACCOUNTANT: { purpose: "Verify repayments and payments" },
   COLLECTION_HEAD: { purpose: "Assign cases and approve settlements" },
-  COLLECTION_EXECUTIVE: { purpose: "Work your collection cases" },
+  COLLECTION_EXECUTIVE: { purpose: "Work your collection cases (up to 7 days past due)" },
+  RECOVERY_HEAD: { purpose: "Assign recovery cases (DPD 8+) and approve settlements" },
+  RECOVERY_EXECUTIVE: { purpose: "Work your recovery cases (more than 7 days past due)" },
   TELECALLER: { purpose: "Call leads and log outcomes" },
   DSA: { purpose: "Your leads and earnings" },
   ADMIN: { purpose: "Staff, settings and company-wide oversight" },

@@ -65,9 +65,13 @@ public class CollectionPaymentService {
      */
     private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
 
-    private static final String OFFICER_ROLE = "COLLECTION_EXECUTIVE";
-    private static final String HEAD_ROLE = "COLLECTION_HEAD";
+    // Either team records; the stage's own Head releases (CollectionStage: Recovery from DPD 8).
+    private static final String[] DESK_ROLES = {"COLLECTION_EXECUTIVE", "COLLECTION_HEAD",
+            "RECOVERY_EXECUTIVE", "RECOVERY_HEAD"};
+    private static final String[] HEAD_ROLES = {"COLLECTION_HEAD", "RECOVERY_HEAD"};
     private static final String CHECKER_ROLE = "ACCOUNTANT";
+    private static final ZoneId IST_ZONE = ZoneId.of("Asia/Kolkata");
+    private static final DpdCalculator DPD = new DpdCalculator();
 
     private final CollectionPaymentRepository paymentRepository;
     private final CollectionCaseRepository caseRepository;
@@ -89,11 +93,11 @@ public class CollectionPaymentService {
     public CollectionPaymentView raise(UUID caseId, CollectionPaymentKind kind, long amountPaise,
                                        LocalDate paidOn, String txnRef, String proofRef,
                                        UUID settlementId) {
-        requireOneOf(OFFICER_ROLE, HEAD_ROLE);
+        requireOneOf(DESK_ROLES);
         if (amountPaise <= 0) {
             throw new BusinessException("INVALID_AMOUNT", "Payment amount must be positive");
         }
-        collectionsService.assertCaseAccessible(caseId);
+        collectionsService.assertCaseActionable(caseId);
         CollectionCase c = caseRepository.findById(caseId)
                 .orElseThrow(() -> new ResourceNotFoundException("CollectionCase", String.valueOf(caseId)));
 
@@ -142,12 +146,13 @@ public class CollectionPaymentService {
      */
     @Transactional
     public CollectionPaymentView headApprove(UUID paymentId) {
-        requireOneOf(HEAD_ROLE);
+        requireOneOf(HEAD_ROLES);
         CollectionPayment p = require(paymentId);
         if (p.getStatus() != CollectionPaymentStatus.PENDING_HEAD) {
             throw new BusinessException("PAYMENT_NOT_PENDING_HEAD",
                     "This payment is not waiting for a Collection Head");
         }
+        collectionsService.assertCaseActionable(p.getCollectionCaseId());
         long approver = actorStaffId();
         if (p.getRaisedBy() != null && p.getRaisedBy() == approver) {
             throw new BusinessException("SOD_VIOLATION",
@@ -176,12 +181,13 @@ public class CollectionPaymentService {
      */
     @Transactional
     public CollectionPaymentView headReject(UUID paymentId, String remarks) {
-        requireOneOf(HEAD_ROLE);
+        requireOneOf(HEAD_ROLES);
         CollectionPayment p = require(paymentId);
         if (p.getStatus() != CollectionPaymentStatus.PENDING_HEAD) {
             throw new BusinessException("PAYMENT_NOT_PENDING_HEAD",
                     "This payment is not waiting for a Collection Head");
         }
+        collectionsService.assertCaseActionable(p.getCollectionCaseId());
         if (remarks == null || remarks.isBlank()) {
             throw new BusinessException("REMARKS_REQUIRED",
                     "Say why you are rejecting this payment — the collections officer needs to act on it");
@@ -271,8 +277,22 @@ public class CollectionPaymentService {
     /** Narrows to the caller's own cases when they work as a collections executive. */
     private List<CollectionPayment> scoped(List<CollectionPayment> payments) {
         Set<UUID> ids = collectionsService.scopedCaseIdsOrNull();
-        return ids == null ? payments
+        List<CollectionPayment> mine = ids == null ? payments
                 : payments.stream().filter(p -> ids.contains(p.getCollectionCaseId())).toList();
+        com.navix.common.collections.CollectionStage pinned = collectionsService.pinnedStageOrNull();
+        if (pinned == null || mine.isEmpty()) {
+            return mine;
+        }
+        Map<Long, LoanSummary> loans = loanDirectory.findLoans(mine.stream().map(CollectionPayment::getLoanId)
+                .filter(Objects::nonNull).distinct().toList());
+        return mine.stream().filter(p -> stageOf(loans.get(p.getLoanId())) == pinned).toList();
+    }
+
+    /** The live stage of a payment's loan (Collection up to DPD 7, Recovery from DPD 8). */
+    private static com.navix.common.collections.CollectionStage stageOf(LoanSummary loan) {
+        int dpd = loan == null || loan.dueDate() == null ? 0
+                : DPD.daysPastDue(loan.dueDate(), LocalDate.now(IST_ZONE));
+        return com.navix.common.collections.CollectionStage.of(dpd);
     }
 
     /**
@@ -340,7 +360,8 @@ public class CollectionPaymentService {
                 p.getRaisedBy(), staffName(p.getRaisedBy()), p.getRaisedAt(),
                 p.getValidatedBy(), staffName(p.getValidatedBy()), p.getValidatedAt(),
                 p.getRemarks(), p.getLedgerPaymentId(),
-                borrowerName(p.getLoanId()));
+                borrowerName(p.getLoanId()),
+                stageOf(p.getLoanId() == null ? null : loanDirectory.findLoan(p.getLoanId()).orElse(null)));
     }
 
     /** Batched variant of {@link #toView(CollectionPayment)} for the list reads — reads
@@ -358,7 +379,8 @@ public class CollectionPaymentService {
                 p.getValidatedBy(), p.getValidatedBy() == null ? null : names.get(p.getValidatedBy()),
                 p.getValidatedAt(),
                 p.getRemarks(), p.getLedgerPaymentId(),
-                loan == null ? null : loan.borrowerName());
+                loan == null ? null : loan.borrowerName(),
+                stageOf(loan));
     }
 
     private String borrowerName(Long loanId) {

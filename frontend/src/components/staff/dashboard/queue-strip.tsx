@@ -1,5 +1,6 @@
 "use client";
 
+import { canActOnStage } from "@/lib/collections/stage";
 import * as React from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -46,6 +47,14 @@ const QUEUE: Partial<Record<StaffRole, { label: string; info: string }>> = {
     label: "Open collection cases",
     info: "Work overdue loans assigned to you in your DPD buckets and log borrower interactions.",
   },
+  RECOVERY_HEAD: {
+    label: "Recovery settlements awaiting your approval",
+    info: "Approve or reject the settlements recovery executives propose on loans more than 7 days past due (DPD 8+). Separation of duties applies — you can't approve one you proposed.",
+  },
+  RECOVERY_EXECUTIVE: {
+    label: "Open recovery cases",
+    info: "Work the recovery cases (more than 7 days past due) assigned to you and log borrower interactions.",
+  },
 };
 
 /**
@@ -61,6 +70,8 @@ const ROLE_HREF: Partial<Record<StaffRole, string>> = {
   ACCOUNTANT: "/staff/applications",
   COLLECTION_HEAD: "/staff/applications",
   COLLECTION_EXECUTIVE: "/staff/applications",
+  RECOVERY_HEAD: "/staff/applications",
+  RECOVERY_EXECUTIVE: "/staff/applications",
 };
 
 /** A non-application actionable source (repayments, referral payouts, settlements, cases). */
@@ -157,10 +168,12 @@ async function fetchRoleQueue(role: StaffRole): Promise<RoleQueue> {
       break;
     }
     case "COLLECTION_HEAD":
+    case "RECOVERY_HEAD":
       // Settlements count comes from settlementsQuery alone — no separate fetch.
       base = { apps: [], extras: [], failed: false };
       break;
     case "COLLECTION_EXECUTIVE":
+    case "RECOVERY_EXECUTIVE":
       // "Your open collection cases" derives from casesQuery alone — no separate fetch.
       base = { apps: [], extras: [], failed: false };
       break;
@@ -209,17 +222,20 @@ export function QueueStrip({ role, staffId }: { role: StaffRole; staffId?: strin
     refetchInterval: REFRESH_MS,
   });
 
+  // The Recovery desk mirrors the Collection desk; the server pins its lists to DPD 8+.
+  const deskHead = role === "COLLECTION_HEAD" || role === "RECOVERY_HEAD";
+  const deskExec = role === "COLLECTION_EXECUTIVE" || role === "RECOVERY_EXECUTIVE";
   const casesQuery = useQuery({
     queryKey: ["staff-dashboard-cases"],
     queryFn: () => collectionsApi.listCases(),
-    enabled: mounted && role === "COLLECTION_EXECUTIVE",
+    enabled: mounted && deskExec,
     refetchInterval: SLOW_MS,
     staleTime: SLOW_MS,
   });
   const settlementsQuery = useQuery({
     queryKey: ["staff-dashboard-settlements"],
     queryFn: () => collectionsApi.listSettlements(),
-    enabled: mounted && role === "COLLECTION_HEAD",
+    enabled: mounted && deskHead,
     refetchInterval: SLOW_MS,
     staleTime: SLOW_MS,
   });
@@ -227,17 +243,20 @@ export function QueueStrip({ role, staffId }: { role: StaffRole; staffId?: strin
   if (!queue) return null;
 
   const queueData: RoleQueue = queueQuery.data ?? { apps: [], extras: [], failed: false };
-  const pendingSettlements = (settlementsQuery.data ?? []).filter((s) => s.status === "PROPOSED").length;
+  // Only the settlements this Head may decide: a Collection Head's recovery-stage ones are the Recovery Head's.
+  const pendingSettlements = (settlementsQuery.data ?? []).filter(
+    (s) => s.status === "PROPOSED" && canActOnStage(role, s.stage),
+  ).length;
   const settlementExtras: QueueExtra[] =
-    role === "COLLECTION_HEAD" && pendingSettlements > 0 ? [settlementsExtra(pendingSettlements)] : [];
+    deskHead && pendingSettlements > 0 ? [settlementsExtra(pendingSettlements)] : [];
   // Fail CLOSED without a resolvable staff id — showing every company case is the bug.
   const myCases =
-    role !== "COLLECTION_EXECUTIVE" || sid == null
+    !deskExec || sid == null
       ? []
       : (casesQuery.data ?? []).filter((c) => c.assignedOfficerId === sid);
   const caseExtras: QueueExtra[] =
     myCases.length > 0
-      ? [{ key: "cases", label: "Your open collection cases", count: myCases.length, href: "/staff/applications" }]
+      ? [{ key: "cases", label: role === "RECOVERY_EXECUTIVE" ? "Your open recovery cases" : "Your open collection cases", count: myCases.length, href: "/staff/applications" }]
       : [];
   const countsReferralPayouts = role === "DISBURSEMENT_HEAD" && referralOn === true;
   const pendingPayouts = countsReferralPayouts ? (referralPayoutsQuery.data?.value ?? 0) : 0;
@@ -248,14 +267,14 @@ export function QueueStrip({ role, staffId }: { role: StaffRole; staffId?: strin
 
   const loading =
     queueQuery.isLoading ||
-    (role === "COLLECTION_HEAD" && settlementsQuery.isLoading) ||
-    (role === "COLLECTION_EXECUTIVE" && casesQuery.isLoading) ||
+    (deskHead && settlementsQuery.isLoading) ||
+    (deskExec && casesQuery.isLoading) ||
     (role === "DISBURSEMENT_HEAD" && (referralOn === undefined || (referralOn && referralPayoutsQuery.isLoading)));
   const failed =
     queueQuery.isError ||
     queueData.failed ||
-    (role === "COLLECTION_HEAD" && settlementsQuery.isError) ||
-    (role === "COLLECTION_EXECUTIVE" && casesQuery.isError) ||
+    (deskHead && settlementsQuery.isError) ||
+    (deskExec && casesQuery.isError) ||
     (countsReferralPayouts && (referralPayoutsQuery.isError || referralPayoutsQuery.data?.failed === true));
 
   const href = ROLE_HREF[role];

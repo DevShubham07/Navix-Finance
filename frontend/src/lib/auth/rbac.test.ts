@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import { can, canWorkAs, effectivePermissions, hasPermission, workingRolesFor } from "./rbac";
 
 describe("working roles", () => {
-  it("ADMIN can work as Admin (first, the default) plus 7 operational roles, never DSA", () => {
+  it("ADMIN can work as Admin (first, the default) plus 9 operational roles, never DSA", () => {
     const roles = workingRolesFor("ADMIN");
-    expect(roles).toHaveLength(8);
+    expect(roles).toHaveLength(10);
+    expect(roles).toContain("RECOVERY_HEAD");
+    expect(roles).toContain("RECOVERY_EXECUTIVE");
     expect(roles[0]).toBe("ADMIN");
     expect(roles).not.toContain("DSA");
   });
@@ -13,6 +15,9 @@ describe("working roles", () => {
     expect(canWorkAs("CREDIT_HEAD", "CREDIT_EXECUTIVE")).toBe(true);
     expect(canWorkAs("CREDIT_HEAD", "COLLECTION_HEAD")).toBe(false);
     expect(canWorkAs("COLLECTION_HEAD", "COLLECTION_EXECUTIVE")).toBe(true);
+    expect(canWorkAs("RECOVERY_HEAD", "RECOVERY_EXECUTIVE")).toBe(true);
+    expect(canWorkAs("RECOVERY_HEAD", "COLLECTION_HEAD")).toBe(false);
+    expect(canWorkAs("COLLECTION_HEAD", "RECOVERY_EXECUTIVE")).toBe(false);
     expect(canWorkAs("CREDIT_EXECUTIVE", "CREDIT_HEAD")).toBe(false);
     expect(canWorkAs("ACCOUNTANT", "ACCOUNTANT")).toBe(true);
     expect(canWorkAs("DSA", "DSA")).toBe(true);
@@ -88,5 +93,20 @@ describe("mandate:debit", () => {
   it("grants mandate:debit to COLLECTION_EXECUTIVE, COLLECTION_HEAD and ADMIN only", () => {
     const roles = ["COLLECTION_HEAD", "COLLECTION_EXECUTIVE", "ADMIN", "DISBURSEMENT_HEAD", "CREDIT_HEAD", "CREDIT_EXECUTIVE", "ACCOUNTANT", "TELECALLER", "DSA"] as const;
     expect(roles.filter((r) => hasPermission(r, "mandate:debit"))).toEqual(["COLLECTION_HEAD", "COLLECTION_EXECUTIVE", "ADMIN"]);
+  });
+});
+
+describe("recovery roles mirror the collection roles", () => {
+  it("Recovery Head holds exactly the Collection Head's tokens, Recovery Executive the Collection Executive's", () => {
+    expect(effectivePermissions("RECOVERY_HEAD", "RECOVERY_HEAD")).toEqual(effectivePermissions("COLLECTION_HEAD", "COLLECTION_HEAD"));
+    expect(effectivePermissions("RECOVERY_EXECUTIVE", "RECOVERY_EXECUTIVE")).toEqual(
+      effectivePermissions("COLLECTION_EXECUTIVE", "COLLECTION_EXECUTIVE"),
+    );
+  });
+
+  it("the Recovery dashboard link is the Admin working role's only", () => {
+    expect(can("ADMIN", "ADMIN", "recovery:dashboard")).toBe(true);
+    expect(can("RECOVERY_HEAD", "RECOVERY_HEAD", "recovery:dashboard")).toBe(false);
+    expect(can("COLLECTION_HEAD", "COLLECTION_HEAD", "recovery:dashboard")).toBe(false);
   });
 });

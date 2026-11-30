@@ -24,12 +24,12 @@ describe("navGroupsFor", () => {
       "Overview",
       "Customers & credit",
       "Leads & sales",
-      "Collections",
+      "Collections & recovery",
       "Finance & reports",
       "Team & settings",
     ]);
     expect(groups[0].hrefs[0]).toBe("/staff/dashboard");
-    expect(groups.find((g) => g.heading === "Collections")!.hrefs).toContain("/staff/collections/settlements");
+    expect(groups.find((g) => g.heading === "Collections & recovery")!.hrefs).toContain("/staff/collections/settlements");
     expect(navLabel(item("/staff/collections/settlements"), "ADMIN")).toBe("Total settlements");
     expect(groups.at(-1)!.hrefs.at(-1)).toBe("/staff/admin/settings");
   });

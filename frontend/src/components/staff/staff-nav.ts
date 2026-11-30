@@ -27,6 +27,7 @@ import {
   MessageSquare,
   FileText,
   FileSignature,
+  ShieldAlert,
 } from "lucide-react";
 import { can, type Permission, type StaffRole } from "@/lib/auth/rbac";
 import type { FeatureFlags } from "@/lib/api/applications";
@@ -129,6 +130,8 @@ export const NAV: NavGroup[] = [
           ACCOUNTANT: "Repayments to verify",
           COLLECTION_HEAD: "Payment approvals",
           COLLECTION_EXECUTIVE: "My repayment book",
+          RECOVERY_HEAD: "Recovery payment approvals",
+          RECOVERY_EXECUTIVE: "My recovery book",
         },
       },
       {
@@ -166,7 +169,7 @@ export const NAV: NavGroup[] = [
     ],
   },
   {
-    heading: "Collections",
+    heading: "Collections & recovery",
     items: [
       {
         label: "Loans",
@@ -177,7 +180,10 @@ export const NAV: NavGroup[] = [
         // (no `seg`) is the "all" view, so only the real segments get a chip.
         sub: LOAN_SEGMENTS.map((seg) => ({ label: LOAN_SEGMENT_LABEL[seg], seg, tone: LOAN_SEGMENT_TONE[seg] })),
       },
-      { label: "DPD buckets (all loans)", href: "/staff/collections", Icon: HandCoins, perm: ["collections:interact", "collections:manage", "collections:overview"], collectionBuckets: true, labelFor: { COLLECTION_EXECUTIVE: "My DPD cases" } },
+      // Recovery roles open the same register pinned server-side to DPD 8+ (more than 7 days past due).
+      { label: "DPD buckets (all loans)", href: "/staff/collections", Icon: HandCoins, perm: ["collections:interact", "collections:manage", "collections:overview"], collectionBuckets: true, labelFor: { COLLECTION_EXECUTIVE: "My DPD cases", RECOVERY_HEAD: "Recovery cases (DPD 8+)", RECOVERY_EXECUTIVE: "My recovery cases" } },
+      // The Admin overview's Recovery tab as a direct link; a Recovery Head/Executive's Dashboard IS it.
+      { label: "Recovery dashboard", href: "/staff/dashboard?tab=recovery", Icon: ShieldAlert, perm: "recovery:dashboard" },
       // Every eMandate and NACH debit across the book. loan:register is exactly COLLECTION_HEAD + ADMIN — the
       // same pair the backend allowlists (MandateDashboardService). Not flag-gated: debits already taken stay
       // auditable with digio-debit off.
@@ -185,7 +191,7 @@ export const NAV: NavGroup[] = [
       // Collection Executive can see settlements they proposed; approve stays PermissionGate-gated.
       // collections:overview lets the Admin working role read every settlement across the book
       // ("Total settlements") — read-only there; deciding still needs the Collection Head role.
-      { label: "Settlements", href: "/staff/collections/settlements", Icon: Handshake, perm: ["collections:interact", "collections:manage", "collections:overview"], labelFor: { ADMIN: "Total settlements", COLLECTION_HEAD: "Settlement approvals", COLLECTION_EXECUTIVE: "My settlements" } },
+      { label: "Settlements", href: "/staff/collections/settlements", Icon: Handshake, perm: ["collections:interact", "collections:manage", "collections:overview"], labelFor: { ADMIN: "Total settlements", COLLECTION_HEAD: "Settlement approvals", COLLECTION_EXECUTIVE: "My settlements", RECOVERY_HEAD: "Recovery settlement approvals", RECOVERY_EXECUTIVE: "My settlements" } },
       // Refunds owed is a cross-book finance view, not case-scoped, so it follows the backend's own
       // COLLECTION_HEAD/ADMIN rule rather than collections:interact.
       // Deliberately NOT flag-gated: if digio-debit is switched off during an incident, the money already

@@ -147,16 +147,35 @@ public class CollectionActivityDirectoryAdapter implements CollectionActivityDir
         }
 
         // Live, not windowed: what is on their desk right now, minus cases whose loan has settled.
-        List<CollectionCase> cases = caseRepository.findByAssignedOfficerIdIn(staffIds);
+        // A case is on the desk of whoever owns it in its loan's LIVE stage: the collection officer up to
+        // DPD 7, the recovery officer from DPD 8 (CollectionStage) — so a handed-off case moves desks.
+        // The two reads can return the same case (one officer in both slots); keep each case once.
+        java.util.Set<CollectionCase> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        List<CollectionCase> cases = new java.util.ArrayList<>();
+        java.util.Set<java.util.UUID> ids = new java.util.HashSet<>();
+        for (List<CollectionCase> batch : List.of(caseRepository.findByAssignedOfficerIdIn(staffIds),
+                java.util.Objects.requireNonNullElse(caseRepository.findByRecoveryOfficerIdIn(staffIds), List.<CollectionCase>of()))) {
+            for (CollectionCase c : batch) {
+                if (seen.add(c) && (c.getId() == null || ids.add(c.getId()))) {
+                    cases.add(c);
+                }
+            }
+        }
         if (!cases.isEmpty()) {
             Map<Long, LoanSummary> loans = loanDirectory.findLoans(
                     cases.stream().map(CollectionCase::getLoanId).filter(Objects::nonNull).distinct().toList());
+            java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"));
             for (CollectionCase c : cases) {
                 LoanSummary loan = loans.get(c.getLoanId());
                 if (loan != null && loan.status() != null && TERMINAL_LOAN_STATUSES.contains(loan.status())) {
                     continue;
                 }
-                tallies.computeIfAbsent(c.getAssignedOfficerId(), id -> new Tally()).casesNow++;
+                int dpd = loan == null || loan.dueDate() == null || !today.isAfter(loan.dueDate()) ? 0
+                        : (int) java.time.temporal.ChronoUnit.DAYS.between(loan.dueDate(), today);
+                Long owner = c.ownerFor(com.navix.common.collections.CollectionStage.of(dpd));
+                if (owner != null && staffIds.contains(owner)) {
+                    tallies.computeIfAbsent(owner, id -> new Tally()).casesNow++;
+                }
             }
         }
 

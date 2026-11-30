@@ -37,6 +37,7 @@ const TABS = [
   "Credit Executive Report",
   "Sales Ops Report",
   "Collection Allocation",
+  "Recovery (DPD 8+)",
 ];
 
 const renderPage = () =>
@@ -52,7 +53,7 @@ describe("staff dashboard page", () => {
     calls.mockClear();
   });
 
-  it("real ADMIN lands on the Admin overview with all 8 tabs and a welcome", async () => {
+  it("real ADMIN lands on the Admin overview with all 9 tabs and a welcome", async () => {
     session = { id: "1", name: "Nitin Parekh", role: "ADMIN", realRole: "ADMIN" };
     renderPage();
     await waitFor(() => expect(screen.getByText("Welcome, Nitin")).toBeInTheDocument());

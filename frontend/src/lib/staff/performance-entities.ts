@@ -37,6 +37,8 @@ export type EntityKey =
   | "CREDIT_HEAD"
   | "COLLECTION_EXECUTIVE"
   | "COLLECTION_HEAD"
+  | "RECOVERY_EXECUTIVE"
+  | "RECOVERY_HEAD"
   | "DISBURSEMENT_HEAD"
   | "ACCOUNTANT"
   | "TELECALLER"
@@ -447,6 +449,45 @@ export const PERFORMANCE_ENTITIES: PerformanceEntity[] = [
     label: "Collection Head",
     blurb: "Checking the collections desk: settlements approved or rejected, plus the cases and calls they worked themselves.",
     roles: ["COLLECTION_HEAD"],
+    metrics: [
+      SETTLEMENTS_APPROVED,
+      SETTLEMENTS_APPROVED_VALUE,
+      SETTLEMENTS_REJECTED,
+      INTERACTIONS,
+      PTP,
+      PAYMENTS_RECORDED,
+      RECOVERED,
+      CASES_NOW,
+      ACTIVE_DAYS,
+    ],
+    tiles: ["settlementsApproved", "settlementsApprovedPaise", "settlementsRejected", "recoveredPaise", "casesNow"],
+    defaultSort: "settlementsApproved",
+  },
+  {
+    key: "RECOVERY_EXECUTIVE",
+    label: "Recovery Executive",
+    blurb: "Working recovery cases (more than 7 days past due): calls and who was reached, promises to pay, payments recorded and money recovered.",
+    roles: ["RECOVERY_EXECUTIVE"],
+    metrics: [
+      INTERACTIONS,
+      CONTACT_RATE,
+      PTP,
+      PAYMENTS_RECORDED,
+      RECOVERED,
+      PAYMENTS_PENDING,
+      PAYMENTS_REJECTED,
+      SETTLEMENTS_PROPOSED,
+      CASES_NOW,
+      ACTIVE_DAYS,
+    ],
+    tiles: ["interactions", "contactRate", "promisesToPay", "recoveredPaise", "paymentsRaised", "casesNow"],
+    defaultSort: "interactions",
+  },
+  {
+    key: "RECOVERY_HEAD",
+    label: "Recovery Head",
+    blurb: "Checking the recovery desk (DPD 8+): settlements approved or rejected, plus the cases and calls they worked themselves.",
+    roles: ["RECOVERY_HEAD"],
     metrics: [
       SETTLEMENTS_APPROVED,
       SETTLEMENTS_APPROVED_VALUE,

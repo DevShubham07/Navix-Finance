@@ -322,10 +322,25 @@ public class NotificationEventListener {
                 .build());
     }
 
+    /**
+     * Whether the loan is in the RECOVERY stage now (more than 7 days past due, {@code CollectionStage}),
+     * so the stage-scoped policies reach the Recovery team. An unresolvable loan counts as collection.
+     */
+    private boolean inRecovery(Long loanId) {
+        if (loanId == null) return false;
+        return loanDirectory.findLoan(loanId).map(l -> l.dueDate() != null
+                && com.navix.common.collections.CollectionStage.of((int) Math.max(0,
+                        java.time.temporal.ChronoUnit.DAYS.between(l.dueDate(),
+                                java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")))))
+                        == com.navix.common.collections.CollectionStage.RECOVERY)
+                .orElse(false);
+    }
+
     @Async("notificationExecutor")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onCollectionCaseOpened(CollectionCaseOpenedEvent e) {
         dispatcher.dispatch(NotificationType.COLLECTION_CASE_OPENED, NotificationContext.builder()
+                .recoveryStage(inRecovery(e.loanId()))
                 .customerId(e.customerId())
                 .loanId(e.loanId())
                 .caseId(e.caseId())
@@ -336,6 +351,7 @@ public class NotificationEventListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onSettlementProposed(SettlementProposedEvent e) {
         dispatcher.dispatch(NotificationType.SETTLEMENT_PROPOSED, NotificationContext.builder()
+                .recoveryStage(inRecovery(e.loanId()))
                 .customerId(e.customerId())
                 .loanId(e.loanId())
                 .caseId(e.caseId())
@@ -378,6 +394,7 @@ public class NotificationEventListener {
                         ? NotificationType.COLLECTION_PAYMENT_TO_APPROVE
                         : NotificationType.COLLECTION_PAYMENT_TO_VALIDATE,
                 NotificationContext.builder()
+                        .recoveryStage(inRecovery(e.loanId()))
                         .customerId(e.customerId())
                         .loanId(e.loanId())
                         .caseId(e.caseId())
@@ -398,6 +415,7 @@ public class NotificationEventListener {
                         ? NotificationType.COLLECTION_PAYMENT_VALIDATED
                         : NotificationType.COLLECTION_PAYMENT_REJECTED,
                 NotificationContext.builder()
+                        .recoveryStage(inRecovery(e.loanId()))
                         .staffSubjectId(e.raisedBy())
                         .customerId(e.customerId())
                         .loanId(e.loanId())

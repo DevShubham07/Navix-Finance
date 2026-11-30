@@ -94,13 +94,14 @@ public class CollectionsController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
             @RequestParam(required = false) String bucket,
+            @RequestParam(required = false) String stage,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate asOf,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "25") int size,
             @RequestParam(required = false) String sort,
             @RequestParam(required = false) String dir,
             @RequestParam Map<String, String> all) {
-        return ApiResponse.ok(collectionsService.worklistPage(q, from, to, bucket, asOf, page, size, sort, dir, all));
+        return ApiResponse.ok(collectionsService.worklistPage(q, from, to, bucket, stage, asOf, page, size, sort, dir, all));
     }
 
     /** The bucket cards: count and derived balance per DPD bucket, in the caller's scope, unfiltered. */
@@ -121,9 +122,10 @@ public class CollectionsController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
             @RequestParam(required = false) String bucket,
+            @RequestParam(required = false) String stage,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate asOf,
             @RequestParam Map<String, String> all) {
-        return ApiResponse.ok(collectionsService.worklistFacet(column, q, from, to, bucket, asOf, all));
+        return ApiResponse.ok(collectionsService.worklistFacet(column, q, from, to, bucket, stage, asOf, all));
     }
 
     /** Loans eligible to open a case against (ACTIVE/OVERDUE, due on or before {@code dueBy}). */
@@ -147,8 +149,8 @@ public class CollectionsController {
 
     /** ACTIVE collections officers, for the assignee picker. */
     @GetMapping("/officers")
-    public ApiResponse<List<StaffSummary>> assignableOfficers() {
-        return ApiResponse.ok(collectionsService.assignableOfficers());
+    public ApiResponse<List<StaffSummary>> assignableOfficers(@RequestParam(required = false) String stage) {
+        return ApiResponse.ok(collectionsService.assignableOfficers(stage));
     }
 
     /** Open (or fetch) the collection case for a real loan, moving it into collections. */

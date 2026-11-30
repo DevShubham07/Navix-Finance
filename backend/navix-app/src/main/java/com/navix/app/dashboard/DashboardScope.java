@@ -26,10 +26,12 @@ import java.util.Set;
 public record DashboardScope(String view, List<Long> staffIds, boolean orgWide, String realRole, Long selfId) {
 
     public static final Set<String> VIEWS = Set.of("ADMIN", "CREDIT_HEAD", "CREDIT_EXECUTIVE",
-            "COLLECTION_HEAD", "COLLECTION_EXECUTIVE", "TELECALLER", "DISBURSEMENT_HEAD", "ACCOUNTANT");
+            "COLLECTION_HEAD", "COLLECTION_EXECUTIVE", "RECOVERY_HEAD", "RECOVERY_EXECUTIVE", "TELECALLER",
+            "DISBURSEMENT_HEAD", "ACCOUNTANT");
 
     /** Roles whose holder only ever sees their own numbers. */
-    private static final Set<String> SELF_ONLY = Set.of("CREDIT_EXECUTIVE", "COLLECTION_EXECUTIVE", "TELECALLER");
+    private static final Set<String> SELF_ONLY = Set.of("CREDIT_EXECUTIVE", "COLLECTION_EXECUTIVE", "RECOVERY_EXECUTIVE",
+            "TELECALLER");
 
     public static DashboardScope resolve(CurrentActor actor, String requestedView, List<Long> requestedIds,
                                          StaffDirectory directory) {
@@ -72,7 +74,12 @@ public record DashboardScope(String view, List<Long> staffIds, boolean orgWide, 
                 staff.addAll(directory.listActive("COLLECTION_HEAD"));
                 staff.addAll(directory.listActive("COLLECTION_EXECUTIVE"));
             }
-            case "CREDIT_EXECUTIVE", "COLLECTION_EXECUTIVE", "TELECALLER" -> staff.addAll(directory.listActive(view));
+            case "RECOVERY_HEAD" -> {
+                staff.addAll(directory.listActive("RECOVERY_HEAD"));
+                staff.addAll(directory.listActive("RECOVERY_EXECUTIVE"));
+            }
+            case "CREDIT_EXECUTIVE", "COLLECTION_EXECUTIVE", "RECOVERY_EXECUTIVE", "TELECALLER" ->
+                    staff.addAll(directory.listActive(view));
             default -> { /* no roster */ }
         }
         return staff.stream().map(StaffSummary::id).toList();

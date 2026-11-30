@@ -12,6 +12,13 @@ import { HandCoins, Loader2, Phone, UserPlus } from "lucide-react";
 import { Badge, EmptyState, ErrorState, Input, Select, Skeleton, toast } from "@/components/ui";
 import { Field, FieldGrid } from "@/components/ui/field-grid";
 import { CallLogRow, Section } from "@/components/staff/detail-parts";
+import {
+  STAGE_LABEL,
+  canActOnStage,
+  stageLockReason,
+  stageOf,
+  type CollectionStage,
+} from "@/lib/collections/stage";
 import { errMessage } from "@/components/staff/live-pipeline";
 import { CasePaymentsCard, RecordPaymentCard, uploadPaymentProof } from "@/components/staff/collection-payments";
 import { PaymentProofLink } from "@/components/ui/payment-proof-link";
@@ -76,8 +83,8 @@ export function CollectionsTab(ctx: TabCtx) {
   const qc = useQueryClient();
   const sess = useStaffSession().session;
   const can = (p: Permission) => sess?.role != null && rbacCan(sess.realRole, sess.role, p);
-  const canManage = can("collections:manage");
-  const canInteract = can("collections:interact");
+  const roleCanManage = can("collections:manage");
+  const roleCanInteract = can("collections:interact");
   const col = useCollectionsCase(loanId);
   const c = col.case;
 
@@ -98,6 +105,12 @@ export function CollectionsTab(ctx: TabCtx) {
   const cycle = loanCycle(ctx.detail.loans, loan.id);
   const paidUp = loan.status === "CLOSED" || loan.status === "REPAID";
   const ptpOverdue = col.ptp != null && !paidUp && col.ptp < todayISO();
+  // Collection (DPD <= 7) vs Recovery (DPD 8+): a desk role acts only on its own team's stage; the
+  // other team keeps read access (the server refuses with RECOVERY_STAGE / COLLECTION_STAGE).
+  const stage: CollectionStage = c?.stage ?? stageOf(dpd);
+  const stageOk = canActOnStage(sess?.role, stage);
+  const canManage = roleCanManage && stageOk;
+  const canInteract = roleCanInteract && stageOk;
 
   return (
     <div className="space-y-4">
@@ -120,7 +133,19 @@ export function CollectionsTab(ctx: TabCtx) {
                 </span>
               ) : null}
             </Field>
-            <Field label="Assigned officer">{c ? (c.assignedOfficerName ?? "Not yet assigned") : null}</Field>
+            <Field label="Stage" caption={stage === "RECOVERY" ? "more than 7 days past due" : "up to 7 days past due"}>
+              {paidUp ? null : (
+                <Badge variant={stage === "RECOVERY" ? "error" : "info"} size="sm">
+                  {STAGE_LABEL[stage]}
+                </Badge>
+              )}
+            </Field>
+            <Field label={stage === "RECOVERY" ? "Recovery officer" : "Assigned officer"}>
+              {c ? (c.assignedOfficerName ?? "Not yet assigned") : null}
+            </Field>
+            {stage === "RECOVERY" && c?.collectionOfficerName && (
+              <Field label="Collection officer (before handoff)">{c.collectionOfficerName}</Field>
+            )}
             <Field label="Case status">{c || col.notAssigned ? "Open" : col.caseQ.isLoading || col.caseQ.error ? null : "No case"}</Field>
             <Field label="Promise to pay" keyLabel tone={ptpOverdue ? "error" : "ink"} caption={ptpOverdue ? "overdue" : undefined}>
               {col.ptp ? formatDate(col.ptp) : null}
@@ -130,6 +155,13 @@ export function CollectionsTab(ctx: TabCtx) {
           </FieldGrid>
         </div>
       </Section>
+
+      {!paidUp && (roleCanManage || roleCanInteract) && !stageOk && (
+        <div className="rounded border border-line bg-grey-50 p-3 text-sm text-muted">
+          {stageLockReason(stage)} You can read this case; actions are with the{" "}
+          {stage === "RECOVERY" ? "Recovery" : "Collection"} team.
+        </div>
+      )}
 
       {col.caseQ.isLoading ? (
         <Skeleton variant="row" />
@@ -152,7 +184,9 @@ export function CollectionsTab(ctx: TabCtx) {
             onRetry={() => void col.interQ.refetch()}
             onLogged={changed}
           />
-          {canManage && <AssignSection caseId={c.id} currentOfficerName={c.assignedOfficerName} onAssigned={changed} />}
+          {canManage && (
+            <AssignSection caseId={c.id} stage={stage} currentOfficerName={c.assignedOfficerName} onAssigned={changed} />
+          )}
           {canInteract && <SettlementSection caseId={c.id} />}
           <Section title="Payments">
             <div className="space-y-3">
@@ -187,7 +221,7 @@ function NoCase({ loanId, canOpen, onOpened }: { loanId: number; canOpen: boolea
     <div>
       <EmptyState
         title="No collection case is open on this loan."
-        hint={canOpen ? undefined : "The Collection Head opens and assigns cases."}
+        hint={canOpen ? undefined : "The Collection Head (or the Recovery Head, past DPD 7) opens and assigns cases."}
         action={
           canOpen ? (
             <button type="button" className="btn btn-sm btn-navy" disabled={open.isPending} onClick={() => open.mutate()}>
@@ -288,8 +322,22 @@ function InteractionsSection({
   );
 }
 
-function AssignSection({ caseId, currentOfficerName, onAssigned }: { caseId: string; currentOfficerName: string | null; onAssigned: () => void }) {
-  const officersQ = useQuery({ queryKey: ["collections-officers"], queryFn: collectionsApi.listOfficers });
+function AssignSection({
+  caseId,
+  stage,
+  currentOfficerName,
+  onAssigned,
+}: {
+  caseId: string;
+  stage: CollectionStage;
+  currentOfficerName: string | null;
+  onAssigned: () => void;
+}) {
+  // The live stage decides the team: Recovery Executives from DPD 8, Collection Executives before.
+  const officersQ = useQuery({
+    queryKey: ["collection-officers", stage],
+    queryFn: () => collectionsApi.listOfficers(stage),
+  });
   const [officerId, setOfficerId] = React.useState("");
   const assign = useMutation({
     mutationFn: () => collectionsApi.assignOfficer(caseId, Number(officerId)),
@@ -305,7 +353,7 @@ function AssignSection({ caseId, currentOfficerName, onAssigned }: { caseId: str
       <p className="mb-2 text-xs text-muted">Current: <span className="text-ink">{currentOfficerName ?? "—"}</span></p>
       <div className="flex flex-wrap items-end gap-3">
         <Select
-          label="Officer (active executives)"
+          label={stage === "RECOVERY" ? "Recovery executive (active)" : "Collections executive (active)"}
           value={officerId}
           onChange={(e) => setOfficerId(e.target.value)}
           options={[

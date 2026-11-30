@@ -8,6 +8,8 @@ export const ALL_VIEWS: readonly DashView[] = [
   "CREDIT_EXECUTIVE",
   "COLLECTION_HEAD",
   "COLLECTION_EXECUTIVE",
+  "RECOVERY_HEAD",
+  "RECOVERY_EXECUTIVE",
   "TELECALLER",
   "DISBURSEMENT_HEAD",
   "ACCOUNTANT",
@@ -19,13 +21,15 @@ export const VIEW_LABELS: Record<DashView, string> = {
   CREDIT_EXECUTIVE: "Credit Executive",
   COLLECTION_HEAD: "Collection Head",
   COLLECTION_EXECUTIVE: "Collection Executive",
+  RECOVERY_HEAD: "Recovery Head",
+  RECOVERY_EXECUTIVE: "Recovery Executive",
   TELECALLER: "Telecaller",
   DISBURSEMENT_HEAD: "Disbursement Head",
   ACCOUNTANT: "Accountant",
 };
 
 /**
- * Views a REAL role may toggle between. ADMIN: all eight. A Head: its own + its executive view.
+ * Views a REAL role may toggle between. ADMIN: all ten. A Head: its own + its executive view.
  * Everyone else: only their own (the strip is hidden). DSA: none (no dashboard access at all).
  * Mirrors the backend DashboardScope — the server is the real guard.
  */
@@ -37,6 +41,8 @@ export function allowedViews(real: StaffRole): DashView[] {
       return ["CREDIT_HEAD", "CREDIT_EXECUTIVE"];
     case "COLLECTION_HEAD":
       return ["COLLECTION_HEAD", "COLLECTION_EXECUTIVE"];
+    case "RECOVERY_HEAD":
+      return ["RECOVERY_HEAD", "RECOVERY_EXECUTIVE"];
     case "DSA":
       return [];
     default:

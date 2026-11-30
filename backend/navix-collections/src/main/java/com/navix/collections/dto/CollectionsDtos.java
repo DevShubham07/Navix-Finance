@@ -1,5 +1,7 @@
 package com.navix.collections.dto;
 
+import com.navix.common.collections.CollectionStage;
+
 import com.navix.common.storage.DocumentStoragePort;
 import com.navix.collections.domain.DpdBucket;
 import com.navix.collections.entity.InteractionLog;
@@ -63,7 +65,8 @@ public final class CollectionsDtos {
             String loanStatus,
             String borrowerName,
             Long outstandingPaise,
-            LocalDate dueDate) {
+            LocalDate dueDate,
+            CollectionStage stage) {
     }
 
     /**
@@ -112,7 +115,9 @@ public final class CollectionsDtos {
             String creditDecidedByName,
             String disbursedByName,
             LoanSummary loan,
-            com.navix.common.loan.TrustSignals trust) {
+            com.navix.common.loan.TrustSignals trust,
+            CollectionStage stage,
+            String collectionOfficerName) {
     }
 
     /**
@@ -128,7 +133,12 @@ public final class CollectionsDtos {
             Instant createdAt,
             int dpd,
             DpdBucket bucket,
-            LoanSummary loan) {
+            LoanSummary loan,
+            CollectionStage stage,
+            Long collectionOfficerId,
+            String collectionOfficerName,
+            Long recoveryOfficerId,
+            String recoveryOfficerName) {
     }
 
     public record InteractionView(
@@ -209,7 +219,9 @@ public final class CollectionsDtos {
             Long penaltyPaise,
             Integer penaltyDays,
             Long paidPaise,
-            Long grossDuePaise) {
+            Long grossDuePaise,
+            // Collection (DPD <= 7) or Recovery (DPD 8+): which team decides it.
+            CollectionStage stage) {
     }
 
     /** Live DPD helper result: days-past-due plus the derived bucket. */
@@ -269,6 +281,8 @@ public final class CollectionsDtos {
             Instant validatedAt,
             String remarks,
             Long ledgerPaymentId,
-            String borrowerName) {
+            String borrowerName,
+            // Collection (DPD <= 7) or Recovery (DPD 8+): which team's Head releases it.
+            CollectionStage stage) {
     }
 }

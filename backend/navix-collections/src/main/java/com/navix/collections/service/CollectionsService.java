@@ -8,6 +8,7 @@ import com.navix.collections.entity.CollectionCase;
 import com.navix.collections.entity.InteractionLog;
 import com.navix.collections.repository.CollectionCaseRepository;
 import com.navix.collections.repository.InteractionLogRepository;
+import com.navix.common.collections.CollectionStage;
 import com.navix.common.exception.BusinessException;
 import com.navix.common.exception.ResourceNotFoundException;
 import com.navix.common.loan.ApplicationActorDirectory;
@@ -70,11 +71,8 @@ public class CollectionsService {
     /** Outcome value that signals the borrower paid and therefore requires proof. */
     private static final String PAID_OUTCOME = "PAID";
 
-    /** Role an assigned collections officer must hold (and be ACTIVE in). */
-    private static final String OFFICER_ROLE = "COLLECTION_EXECUTIVE";
-
-    /** Role allowed to *assign* a case to an officer (collections management). */
-    private static final String MANAGER_ROLE = "COLLECTION_HEAD";
+    // Who may assign / own a case depends on the loan's live stage (CollectionStage): the Collection
+    // Head/Executive up to DPD 7, the Recovery Head/Executive from DPD 8. ADMIN works either.
 
     /** Loan statuses that mean the loan is settled — its case drops off the collections worklist. */
     private static final Set<String> TERMINAL_LOAN_STATUSES = Set.of("CLOSED", "REPAID", "WRITTEN_OFF");
@@ -103,6 +101,7 @@ public class CollectionsService {
         requireCollectionsDesk();
         LoanSummary loan = loanDirectory.findLoan(loanId)
                 .orElseThrow(() -> new ResourceNotFoundException("Loan", String.valueOf(loanId)));
+        CollectionStage.requireActionable(ActorContext.get().role(), dpd(loan));
         Optional<CollectionCase> existing = caseRepository.findByLoanId(loanId);
         existing.ifPresent(this::requireCaseOwnership);
         if (existing.isEmpty()) {
@@ -195,7 +194,7 @@ public class CollectionsService {
      * is not theirs to enumerate. SYSTEM is the unbound actor of internal jobs, never a request.
      */
     private static final Set<String> READER_ROLES = Set.of("ADMIN", "COLLECTION_HEAD", "COLLECTION_EXECUTIVE",
-            "ACCOUNTANT", "DISBURSEMENT_HEAD", "CREDIT_HEAD", "SYSTEM");
+            "RECOVERY_HEAD", "RECOVERY_EXECUTIVE", "ACCOUNTANT", "DISBURSEMENT_HEAD", "CREDIT_HEAD", "SYSTEM");
 
     /** For sibling services (the payments readers): throws FORBIDDEN_ROLE outside {@link #READER_ROLES}. */
     public static void requireReaderRole(String role) {
@@ -213,7 +212,7 @@ public class CollectionsService {
         requireCollectionsStaff();
         Long me = scopeOfficerId();
         List<CollectionCase> cases = me != null
-                ? caseRepository.findByAssignedOfficerId(me).stream()
+                ? casesOwnedBy(me).stream()
                         .sorted(java.util.Comparator.comparing(CollectionCase::getCreatedAt,
                                 java.util.Comparator.nullsLast(java.util.Comparator.reverseOrder())))
                         .toList()
@@ -222,10 +221,13 @@ public class CollectionsService {
         List<Long> loanIds = cases.stream().map(CollectionCase::getLoanId).filter(Objects::nonNull).toList();
         Map<Long, LoanSummary> loanById = loanDirectory.findLoans(loanIds);
         Map<Long, String> officerNames = officerNames(cases.stream()
-                .map(CollectionCase::getAssignedOfficerId).filter(Objects::nonNull).distinct().toList());
+                .flatMap(c -> java.util.stream.Stream.of(c.getAssignedOfficerId(), c.getRecoveryOfficerId()))
+                .filter(Objects::nonNull).distinct().toList());
+        CollectionStage only = stageFilter(null);
         return cases.stream()
                 .map(c -> toListView(c, loanById, officerNames))
                 .filter(v -> v.loanStatus() == null || !TERMINAL_LOAN_STATUSES.contains(v.loanStatus()))
+                .filter(v -> only == null || v.stage() == only)
                 .toList();
     }
 
@@ -251,7 +253,10 @@ public class CollectionsService {
         if (loans.isEmpty()) {
             return List.of();
         }
-        return enrichRows(loans, scopeOfficerId());
+        CollectionStage only = stageFilter(null);
+        return enrichRows(loans, scopeOfficerId()).stream()
+                .filter(r -> only == null || r.stage() == only)
+                .toList();
     }
 
     /** One page of the worklist, with the total across every page under the same filters. */
@@ -293,8 +298,18 @@ public class CollectionsService {
     @Transactional(readOnly = true)
     public WorklistPage worklistPage(String q, LocalDate from, LocalDate to, String bucket, LocalDate asOf,
             int page, int size, String sort, String dir, Map<String, String> params) {
+        return worklistPage(q, from, to, bucket, null, asOf, page, size, sort, dir, params);
+    }
+
+    /**
+     * As above, narrowed to one {@link CollectionStage} ({@code stage} null/"ALL" = both). A recovery
+     * role (real or working) is always pinned to RECOVERY whatever it asks for.
+     */
+    @Transactional(readOnly = true)
+    public WorklistPage worklistPage(String q, LocalDate from, LocalDate to, String bucket, String stage,
+            LocalDate asOf, int page, int size, String sort, String dir, Map<String, String> params) {
         requireCollectionsStaff();
-        CollectionsWorklistQuery.WorklistFilter filter = worklistFilter(q, from, to, bucket, asOf);
+        CollectionsWorklistQuery.WorklistFilter filter = worklistFilter(q, from, to, bucket, stage, asOf);
         FilterSpec sqlSpec = FilterSpec.parse(params, CollectionsWorklistQuery.FILTER_COLUMNS);
         FilterSpec derived = FilterSpec.parse(params, DERIVED_COLUMNS);
         int safeSize = Math.max(1, Math.min(size, MAX_PAGE_SIZE));
@@ -343,7 +358,7 @@ public class CollectionsService {
     @Transactional(readOnly = true)
     public List<BucketSummary> worklistSummary(LocalDate asOf) {
         requireCollectionsStaff();
-        Map<Long, String> bucketById = worklistQuery.bucketsInScope(worklistFilter(null, null, null, null, asOf));
+        Map<Long, String> bucketById = worklistQuery.bucketsInScope(worklistFilter(null, null, null, null, null, asOf));
         Map<Long, LoanSummary> loans = bucketById.isEmpty() ? Map.of() : loanDirectory.findLoans(bucketById.keySet());
         Map<String, long[]> acc = new LinkedHashMap<>();
         for (com.navix.collections.domain.DpdBucket b : com.navix.collections.domain.DpdBucket.values()) {
@@ -369,8 +384,14 @@ public class CollectionsService {
     @Transactional(readOnly = true)
     public SqlFacets.Facet worklistFacet(String column, String q, LocalDate from, LocalDate to, String bucket,
             LocalDate asOf, Map<String, String> params) {
+        return worklistFacet(column, q, from, to, bucket, null, asOf, params);
+    }
+
+    @Transactional(readOnly = true)
+    public SqlFacets.Facet worklistFacet(String column, String q, LocalDate from, LocalDate to, String bucket,
+            String stage, LocalDate asOf, Map<String, String> params) {
         requireCollectionsStaff();
-        CollectionsWorklistQuery.WorklistFilter filter = worklistFilter(q, from, to, bucket, asOf);
+        CollectionsWorklistQuery.WorklistFilter filter = worklistFilter(q, from, to, bucket, stage, asOf);
         FilterSpec sqlSpec = FilterSpec.parse(params, CollectionsWorklistQuery.FILTER_COLUMNS);
         if (CollectionsWorklistQuery.FILTER_COLUMNS.get(column) != null) {
             return worklistQuery.facet(filter, sqlSpec.without(column), column);
@@ -406,11 +427,31 @@ public class CollectionsService {
     }
 
     private CollectionsWorklistQuery.WorklistFilter worklistFilter(String q, LocalDate from, LocalDate to,
-            String bucket, LocalDate asOf) {
+            String bucket, String stage, LocalDate asOf) {
         LocalDate today = LocalDate.now(IST);
-        boolean scoped = OFFICER_ROLE.equals(ActorContext.get().effectiveRole());
+        boolean scoped = CollectionStage.EXECUTIVE_ROLES.contains(ActorContext.get().effectiveRole());
+        CollectionStage only = stageFilter(stage);
         return new CollectionsWorklistQuery.WorklistFilter(q, from, to, bucket, scoped, scopeOfficerId(),
-                asOf != null ? asOf : today, today);
+                asOf != null ? asOf : today, today, only == null ? null : only.name());
+    }
+
+    /**
+     * The stage a list is narrowed to: RECOVERY for a recovery role (real or working) whatever it asks,
+     * else the requested stage, else null (both). A Collection Head therefore still SEES recovery-stage
+     * loans (read-only — the handoff keeps history visible); a Recovery Head never sees pre-DPD-8 ones.
+     */
+    private CollectionStage stageFilter(String requested) {
+        if (CollectionStage.teamOf(ActorContext.get().effectiveRole()) == CollectionStage.RECOVERY) {
+            return CollectionStage.RECOVERY;
+        }
+        if (requested == null || requested.isBlank() || "ALL".equalsIgnoreCase(requested)) {
+            return null;
+        }
+        try {
+            return CollectionStage.valueOf(requested.trim().toUpperCase(java.util.Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            throw new BusinessException("INVALID_STAGE", "stage must be COLLECTION, RECOVERY or ALL");
+        }
     }
 
     /** Rows for these ids, in the order given; ids the directory no longer resolves are skipped. */
@@ -495,7 +536,8 @@ public class CollectionsService {
             caseByLoanId.putIfAbsent(c.getLoanId(), c);
         }
         Map<Long, String> officerNames = officerNames(caseByLoanId.values().stream()
-                .map(CollectionCase::getAssignedOfficerId).filter(Objects::nonNull).distinct().toList());
+                .flatMap(c -> java.util.stream.Stream.of(c.getAssignedOfficerId(), c.getRecoveryOfficerId()))
+                .filter(Objects::nonNull).distinct().toList());
         Map<Long, HandledBy> handledBy = applicationActorDirectory.byLoanId(loanIds);
         Map<Long, com.navix.common.loan.TrustSignals> trustByCustomer = customerTrustDirectory.forCustomers(
                 loans.stream().map(LoanSummary::customerId).filter(Objects::nonNull).distinct().toList());
@@ -504,19 +546,23 @@ public class CollectionsService {
         return loans.stream().filter(loan -> {
             if (me == null) return true;
             CollectionCase c = caseByLoanId.get(loan.loanId());
-            return c != null && me.equals(c.getAssignedOfficerId());
+            return c != null && me.equals(c.ownerFor(CollectionStage.of(dpd(loan))));
         }).map(loan -> {
             CollectionCase c = caseByLoanId.get(loan.loanId());
             HandledBy handled = handledBy.getOrDefault(loan.loanId(), HandledBy.NONE);
             int dpd = dpd(loan);
+            CollectionStage stage = CollectionStage.of(dpd);
+            Long owner = c == null ? null : c.ownerFor(stage);
             return new WorklistRow(
                     loan.loanId(), dpd, dpdCalculator.bucket(dpd), loan.preDue(),
                     c == null ? null : c.getId(),
-                    c == null ? null : c.getAssignedOfficerId(),
-                    c == null ? null : officerNames.get(c.getAssignedOfficerId()),
+                    owner,
+                    owner == null ? null : officerNames.get(owner),
                     c == null ? null : c.getCreatedAt(),
                     handled.creditDecidedByName(), handled.disbursedByName(),
-                    loan, trustByCustomer.get(loan.customerId()));
+                    loan, trustByCustomer.get(loan.customerId()),
+                    stage,
+                    c == null || c.getAssignedOfficerId() == null ? null : officerNames.get(c.getAssignedOfficerId()));
         }).toList();
     }
 
@@ -561,8 +607,9 @@ public class CollectionsService {
     @Transactional(readOnly = true)
     public List<UpcomingLoanView> upcomingWatchlist(LocalDate asOf) {
         requireStaff();
-        if (scopeOfficerId() != null) {
-            return List.of(); // an executive's book is only their assigned cases
+        if (scopeOfficerId() != null
+                || CollectionStage.teamOf(ActorContext.get().effectiveRole()) == CollectionStage.RECOVERY) {
+            return List.of(); // an executive's book is only their assigned cases; nothing upcoming is Recovery's
         }
         LocalDate on = asOf != null ? asOf : LocalDate.now(IST);
         List<LoanSummary> loans = loanDirectory.listUpcoming(on);
@@ -585,7 +632,24 @@ public class CollectionsService {
     /** ACTIVE collections officers, for the assignee picker (activation gating). */
     @Transactional(readOnly = true)
     public List<StaffSummary> assignableOfficers() {
-        return staffDirectory.listActive(OFFICER_ROLE);
+        return assignableOfficers(null);
+    }
+
+    /**
+     * ACTIVE executives of {@code stage}'s team ({@code COLLECTION} / {@code RECOVERY}). With no stage, a
+     * recovery role gets Recovery Executives and everyone else Collection Executives.
+     */
+    @Transactional(readOnly = true)
+    public List<StaffSummary> assignableOfficers(String stage) {
+        // "ALL" (filters over a register that shows both stages): both teams' executives — unless the
+        // caller is pinned to Recovery, who only ever sees Recovery Executives.
+        if ("ALL".equalsIgnoreCase(stage) && stageFilter(null) == null) {
+            List<StaffSummary> all = new ArrayList<>(staffDirectory.listActive(CollectionStage.COLLECTION_EXECUTIVE));
+            all.addAll(staffDirectory.listActive(CollectionStage.RECOVERY_EXECUTIVE));
+            return all;
+        }
+        CollectionStage s = stageFilter(stage);
+        return staffDirectory.listActive((s == null ? CollectionStage.COLLECTION : s).executiveRole());
     }
 
     /** Load the case entity (used internally and by interaction logging). */
@@ -608,18 +672,26 @@ public class CollectionsService {
     public CollectionCase assignOfficer(UUID caseId, Long officerId) {
         CurrentActor actor = ActorContext.get();
         String actorRole = actor != null ? actor.role() : null;
-        if (!MANAGER_ROLE.equals(actorRole) && !"ADMIN".equals(actorRole)) {
+        if (!CollectionStage.HEAD_ROLES.contains(actorRole) && !"ADMIN".equals(actorRole)) {
             throw new BusinessException("FORBIDDEN_ROLE",
-                    "Only the Collection Head can assign a case to an officer");
+                    "Only the Collection Head or Recovery Head can assign a case to an officer");
         }
         CollectionCase c = getCase(caseId);
-        boolean selfAssign = ("COLLECTION_HEAD".equals(actorRole) || "ADMIN".equals(actorRole))
-                && officerId != null && officerId.equals(actorStaffIdOrNull());
-        if (!selfAssign && !staffDirectory.isActiveWithRole(officerId, OFFICER_ROLE)) {
-            throw new BusinessException("INVALID_OFFICER",
-                    "The assignee must be an ACTIVE collections executive");
+        // The loan's live stage decides which officer slot is written and which Head may write it.
+        CollectionStage stage = CollectionStage.of(dpdOfCase(c));
+        CollectionStage.requireActionable(actorRole, dpdOfCase(c));
+        boolean selfAssign = officerId != null && officerId.equals(actorStaffIdOrNull());
+        if (!selfAssign && !staffDirectory.isActiveWithRole(officerId, stage.executiveRole())) {
+            throw new BusinessException("INVALID_OFFICER", stage == CollectionStage.RECOVERY
+                    ? "The assignee must be an ACTIVE recovery executive"
+                    : "The assignee must be an ACTIVE collections executive");
         }
-        c.setAssignedOfficerId(officerId);
+        if (stage == CollectionStage.RECOVERY) {
+            c.setRecoveryOfficerId(officerId);
+            c.setRecoveryAssignedAt(Instant.now());
+        } else {
+            c.setAssignedOfficerId(officerId);
+        }
         return caseRepository.save(c);
     }
 
@@ -636,6 +708,7 @@ public class CollectionsService {
         requireCollectionsDesk();
         CollectionCase c = getCase(caseId);
         requireCaseOwnership(c);
+        requireStageActionable(c);
         if (PAID_OUTCOME.equalsIgnoreCase(outcome) && (proofRef == null || proofRef.isBlank())) {
             throw new BusinessException("PROOF_REQUIRED",
                     "A PAID outcome requires a proof reference (transaction id or screenshot)");
@@ -664,16 +737,34 @@ public class CollectionsService {
      * null = unscoped. Scoping only — authorization still keys off the real role.
      */
     private Long scopeOfficerId() {
-        return OFFICER_ROLE.equals(ActorContext.get().effectiveRole()) ? actorStaffIdOrNull() : null;
+        return CollectionStage.EXECUTIVE_ROLES.contains(ActorContext.get().effectiveRole()) ? actorStaffIdOrNull() : null;
     }
 
-    /** An executive may only touch cases assigned to them. */
+    /** Cases holding {@code staffId} in the slot of the caller's team (collection or recovery officer). */
+    private List<CollectionCase> casesOwnedBy(Long staffId) {
+        return CollectionStage.teamOf(ActorContext.get().effectiveRole()) == CollectionStage.RECOVERY
+                ? caseRepository.findByRecoveryOfficerId(staffId)
+                : caseRepository.findByAssignedOfficerId(staffId);
+    }
+
+    /**
+     * An executive may only touch cases assigned to them: a Collection Executive the cases they hold as
+     * collection officer (still readable after the handoff — the history is theirs), a Recovery Executive
+     * the cases they hold as recovery officer.
+     */
     private void requireCaseOwnership(CollectionCase c) {
-        if (!OFFICER_ROLE.equals(ActorContext.get().effectiveRole())) return;
+        String effective = ActorContext.get().effectiveRole();
+        if (!CollectionStage.EXECUTIVE_ROLES.contains(effective)) return;
         Long me = actorStaffIdOrNull();
-        if (me == null || !me.equals(c.getAssignedOfficerId())) {
+        Long owner = CollectionStage.RECOVERY_EXECUTIVE.equals(effective) ? c.getRecoveryOfficerId() : c.getAssignedOfficerId();
+        if (me == null || !me.equals(owner)) {
             throw new BusinessException("CASE_NOT_ASSIGNED", "This case is not assigned to you");
         }
+    }
+
+    /** RECOVERY_STAGE / COLLECTION_STAGE when the caller's team does not own the case's live stage. */
+    private void requireStageActionable(CollectionCase c) {
+        CollectionStage.requireActionable(ActorContext.get().role(), dpdOfCase(c));
     }
 
     /** For sibling services (settlements, payments): throws CASE_NOT_ASSIGNED when out of scope. */
@@ -682,12 +773,37 @@ public class CollectionsService {
         requireCaseOwnership(getCase(caseId));
     }
 
+    /**
+     * For sibling services' WRITE paths: in scope ({@link #assertCaseAccessible}) AND the caller's team
+     * owns the loan's live stage (RECOVERY_STAGE / COLLECTION_STAGE otherwise).
+     */
+    @Transactional(readOnly = true)
+    public void assertCaseActionable(UUID caseId) {
+        CollectionCase c = getCase(caseId);
+        requireCaseOwnership(c);
+        requireStageActionable(c);
+    }
+
+    /**
+     * The stage the caller's lists are pinned to: RECOVERY for a recovery role (real or working), else
+     * null (no pin). Sibling registers (settlements, payments) filter on it.
+     */
+    public CollectionStage pinnedStageOrNull() {
+        return stageFilter(null);
+    }
+
+    /** The live stage of a case's loan. */
+    @Transactional(readOnly = true)
+    public CollectionStage stageOfCase(UUID caseId) {
+        return CollectionStage.of(dpdOfCase(getCase(caseId)));
+    }
+
     /** Ids of the cases the caller is scoped to, or null when unscoped. */
     @Transactional(readOnly = true)
     public Set<UUID> scopedCaseIdsOrNull() {
         Long me = scopeOfficerId();
-        if (OFFICER_ROLE.equals(ActorContext.get().effectiveRole()) && me == null) return Set.of();
-        return me == null ? null : caseRepository.findByAssignedOfficerId(me).stream()
+        if (CollectionStage.EXECUTIVE_ROLES.contains(ActorContext.get().effectiveRole()) && me == null) return Set.of();
+        return me == null ? null : casesOwnedBy(me).stream()
                 .map(CollectionCase::getId).collect(Collectors.toSet());
     }
 
@@ -705,21 +821,29 @@ public class CollectionsService {
     private CaseDetailView buildDetail(CollectionCase c) {
         LoanSummary loan = loanDirectory.findLoan(c.getLoanId()).orElse(null);
         int dpd = dpd(loan);
-        return new CaseDetailView(c.getId(), c.getLoanId(), c.getAssignedOfficerId(),
-                officerName(c.getAssignedOfficerId()), c.getCreatedAt(),
-                dpd, dpdCalculator.bucket(dpd), loan);
+        CollectionStage stage = CollectionStage.of(dpd);
+        String collectionName = officerName(c.getAssignedOfficerId());
+        String recoveryName = officerName(c.getRecoveryOfficerId());
+        Long owner = c.ownerFor(stage);
+        return new CaseDetailView(c.getId(), c.getLoanId(), owner,
+                stage == CollectionStage.RECOVERY ? recoveryName : collectionName, c.getCreatedAt(),
+                dpd, dpdCalculator.bucket(dpd), loan, stage,
+                c.getAssignedOfficerId(), collectionName, c.getRecoveryOfficerId(), recoveryName);
     }
 
     private CaseView toListView(CollectionCase c) {
         LoanSummary loan = loanDirectory.findLoan(c.getLoanId()).orElse(null);
         int dpd = dpd(loan);
-        return new CaseView(c.getId(), c.getLoanId(), c.getAssignedOfficerId(),
-                officerName(c.getAssignedOfficerId()), c.getCreatedAt(),
+        CollectionStage stage = CollectionStage.of(dpd);
+        Long owner = c.ownerFor(stage);
+        return new CaseView(c.getId(), c.getLoanId(), owner,
+                officerName(owner), c.getCreatedAt(),
                 dpd, dpdCalculator.bucket(dpd),
                 loan != null ? loan.status() : null,
                 loan != null ? loan.borrowerName() : null,
                 loan != null ? loan.outstandingPaise() : null,
-                loan != null ? loan.dueDate() : null);
+                loan != null ? loan.dueDate() : null,
+                stage);
     }
 
     /** Batched variant of {@link #toListView(CollectionCase)} for {@link #listCaseViews()} — reads
@@ -729,14 +853,16 @@ public class CollectionsService {
                                 Map<Long, String> officerNames) {
         LoanSummary loan = c.getLoanId() == null ? null : loanById.get(c.getLoanId());
         int dpd = dpd(loan);
-        Long officerId = c.getAssignedOfficerId();
+        CollectionStage stage = CollectionStage.of(dpd);
+        Long officerId = c.ownerFor(stage);
         return new CaseView(c.getId(), c.getLoanId(), officerId,
                 officerId == null ? null : officerNames.get(officerId), c.getCreatedAt(),
                 dpd, dpdCalculator.bucket(dpd),
                 loan != null ? loan.status() : null,
                 loan != null ? loan.borrowerName() : null,
                 loan != null ? loan.outstandingPaise() : null,
-                loan != null ? loan.dueDate() : null);
+                loan != null ? loan.dueDate() : null,
+                stage);
     }
 
     /**
@@ -748,15 +874,16 @@ public class CollectionsService {
     /** The collections desk itself — the roles that act on cases, not just read them. */
     private void requireCollectionsDesk() {
         String role = ActorContext.get().role();
-        if (!"COLLECTION_HEAD".equals(role) && !"COLLECTION_EXECUTIVE".equals(role) && !"ADMIN".equals(role)) {
-            throw new BusinessException("FORBIDDEN_ROLE", "This action requires role COLLECTION_HEAD, COLLECTION_EXECUTIVE or ADMIN");
+        if (!CollectionStage.DESK_ROLES.contains(role) && !"ADMIN".equals(role)) {
+            throw new BusinessException("FORBIDDEN_ROLE",
+                    "This action requires role COLLECTION_HEAD, COLLECTION_EXECUTIVE, RECOVERY_HEAD, RECOVERY_EXECUTIVE or ADMIN");
         }
     }
 
     private void requireManager() {
         String role = ActorContext.get().role();
-        if (!"COLLECTION_HEAD".equals(role) && !"ADMIN".equals(role)) {
-            throw new BusinessException("FORBIDDEN_ROLE", "This action requires role COLLECTION_HEAD or ADMIN");
+        if (!CollectionStage.HEAD_ROLES.contains(role) && !"ADMIN".equals(role)) {
+            throw new BusinessException("FORBIDDEN_ROLE", "This action requires role COLLECTION_HEAD, RECOVERY_HEAD or ADMIN");
         }
     }
 
@@ -769,6 +896,10 @@ public class CollectionsService {
             throw new BusinessException("FORBIDDEN_ROLE", "DSAs cannot view customer data");
         }
         requireReaderRole(role);
+    }
+
+    private int dpdOfCase(CollectionCase c) {
+        return c.getLoanId() == null ? 0 : dpd(loanDirectory.findLoan(c.getLoanId()).orElse(null));
     }
 
     private int dpd(LoanSummary loan) {

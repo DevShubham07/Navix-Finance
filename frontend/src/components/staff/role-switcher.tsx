@@ -13,7 +13,9 @@ import {
   Headset,
   PhoneCall,
   Shield,
+  ShieldAlert,
   ShieldCheck,
+  Siren,
   UsersRound,
   type LucideIcon,
 } from "lucide-react";
@@ -29,6 +31,8 @@ export const ROLE_ICON: Record<StaffRole, LucideIcon> = {
   ACCOUNTANT: Calculator,
   COLLECTION_HEAD: UsersRound,
   COLLECTION_EXECUTIVE: PhoneCall,
+  RECOVERY_HEAD: ShieldAlert,
+  RECOVERY_EXECUTIVE: Siren,
   TELECALLER: Headset,
   DSA: Briefcase,
   ADMIN: Shield,

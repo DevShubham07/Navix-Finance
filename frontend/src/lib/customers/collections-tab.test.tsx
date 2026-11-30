@@ -109,7 +109,8 @@ describe("Collections tab", () => {
   });
 
   it("does not open a case just by viewing; the explicit button does", async () => {
-    role = "COLLECTION_HEAD";
+    // The fixture loan is long past DPD 7 (due 2026-10-05), so it is the Recovery Head's to open.
+    role = "RECOVERY_HEAD";
     vi.spyOn(collectionsApi, "caseByLoan").mockResolvedValue(null);
     const open = vi.spyOn(collectionsApi, "openCase").mockResolvedValue(CASE);
     renderTab();
@@ -129,7 +130,7 @@ describe("Collections tab", () => {
   it("assign is for the head/admin and lists ACTIVE officers only", async () => {
     role = "COLLECTION_HEAD";
     renderTab();
-    expect(await screen.findByLabelText("Officer (active executives)")).toBeInTheDocument();
+    expect(await screen.findByLabelText("Collections executive (active)")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText("Asha (COLLECTION_EXECUTIVE)")).toBeInTheDocument());
     expect(screen.queryByText(/Gone/)).toBeNull();
   });
@@ -140,7 +141,7 @@ describe("Collections tab", () => {
     renderTab();
     expect(await screen.findByLabelText("Outcome")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Record payment" })).toBeInTheDocument();
-    expect(screen.queryByLabelText("Officer (active executives)")).toBeNull();
+    expect(screen.queryByLabelText("Collections executive (active)")).toBeNull();
   });
 
   it("splits calls about this loan from other calls", async () => {
@@ -186,5 +187,38 @@ describe("Collections section tone", () => {
     renderTab({ ...loan, status, closedOn: "2026-10-05" } as LoanView);
     await screen.findByText("Interactions");
     expect(sectionOf()).toHaveClass("border-success-100");
+  });
+});
+
+describe("Collections tab — Collection vs Recovery stage (recovery from DPD 8)", () => {
+  const RECOVERY_CASE: CaseDetailView = { ...CASE, dpd: 20, bucket: "T8_T30", stage: "RECOVERY", assignedOfficerName: "Isha" };
+
+  it("a Collection Head reads a recovery-stage case but gets no actions, with the reason", async () => {
+    role = "COLLECTION_HEAD";
+    vi.spyOn(collectionsApi, "caseByLoan").mockResolvedValue(RECOVERY_CASE);
+    renderTab();
+    expect(await screen.findByText(/the Recovery team handles this loan/)).toBeInTheDocument();
+    expect(screen.getByText("Recovery")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Recovery executive (active)")).toBeNull();
+    expect(screen.queryByLabelText("Outcome")).toBeNull();
+  });
+
+  it("a Recovery Head assigns a recovery-stage case from the Recovery Executives list", async () => {
+    role = "RECOVERY_HEAD";
+    vi.spyOn(collectionsApi, "caseByLoan").mockResolvedValue(RECOVERY_CASE);
+    const officers = vi.spyOn(collectionsApi, "listOfficers").mockResolvedValue([
+      { id: 16, name: "Isha", role: "RECOVERY_EXECUTIVE", active: true },
+    ]);
+    renderTab();
+    expect(await screen.findByLabelText("Recovery executive (active)")).toBeInTheDocument();
+    await waitFor(() => expect(officers).toHaveBeenCalledWith("RECOVERY"));
+  });
+
+  it("a Recovery Executive cannot act on a collection-stage case", async () => {
+    role = "RECOVERY_EXECUTIVE";
+    vi.spyOn(collectionsApi, "caseByLoan").mockResolvedValue({ ...CASE, stage: "COLLECTION" });
+    renderTab();
+    expect(await screen.findByText(/Not yet in Recovery/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Outcome")).toBeNull();
   });
 });

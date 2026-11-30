@@ -1,3 +1,4 @@
+import type { CollectionStage } from "@/lib/collections/stage";
 /**
  * Typed client for the DhanBoost backend application state-machine API.
  *
@@ -3497,6 +3498,8 @@ export type DashView =
   | "CREDIT_EXECUTIVE"
   | "COLLECTION_HEAD"
   | "COLLECTION_EXECUTIVE"
+  | "RECOVERY_HEAD"
+  | "RECOVERY_EXECUTIVE"
   | "TELECALLER"
   | "DISBURSEMENT_HEAD"
   | "ACCOUNTANT";
@@ -3889,6 +3892,58 @@ function dashQs(p: DashParams, extra?: Record<string, string | number | undefine
   return `?${qs.toString()}`;
 }
 
+/** `GET /api/dashboard/recovery` — mirrors `RecoveryDashboardService.Recovery`. Money is paise. */
+export interface DashRecovery {
+  /** First DPD that is Recovery's (8 = more than 7 days past due). */
+  recoveryStartDpd: number;
+  asOf: string;
+  from: string;
+  to: string;
+  scopeLabel: string;
+  /** false for the Recovery Executive view (own cases): no funnel, no team table. */
+  teamView: boolean;
+  kpis: {
+    bookCount: number;
+    bookPaise: number;
+    unallocatedCount: number;
+    unallocatedPaise: number;
+    npaCount: number;
+    npaPaise: number;
+    recoveredPaise: number;
+    prevRecoveredPaise: number;
+    recoveredLoans: number;
+    closedCount: number;
+    prevClosedCount: number;
+    /** Team views: loans that crossed DPD 8 in the period. Executive view: cases assigned to them. */
+    enteredCount: number;
+    prevEnteredCount: number;
+    ptpDueToday: number;
+    ptpBroken: number;
+    staleContact: number;
+    pendingSettlements: number;
+    pendingPayments: number;
+  };
+  buckets: { key: string; label: string; minDpd: number; maxDpd: number | null; count: number; outstandingPaise: number; unallocated: number }[];
+  trend: { date: string; recoveredPaise: number; entered: number; closed: number }[];
+  funnel: {
+    due: number; duePaise: number;
+    paidOnTime: number; paidOnTimePaise: number;
+    curedInCollections: number; curedPaise: number;
+    inCollections: number; inCollectionsPaise: number;
+    reachedRecovery: number; reachedPaise: number;
+    recoveredClosed: number; recoveredClosedPaise: number;
+    stillInRecovery: number; stillPaise: number;
+  } | null;
+  officers: {
+    staffId: number | null; name: string; role: string | null; openCases: number; outstandingPaise: number;
+    recoveredPaise: number; closed: number; interactions: number; ptpDueToday: number; ptpBroken: number; staleContact: number;
+  }[];
+  attention: {
+    loanId: number; customerId: number | null; borrowerName: string | null; mobile: string | null; dpd: number;
+    outstandingPaise: number; officerId: number | null; officerName: string | null; lastContactOn: string | null; reason: string;
+  }[];
+}
+
 export const dashboardApi = {
   snapshot: (p: DashParams) => bff<DashSnapshot>(`${DASH_BASE}/snapshot${dashQs(p)}`, "GET"),
   monthly: (p: DashParams, months = 4) =>
@@ -3912,6 +3967,8 @@ export const dashboardApi = {
   leaderboard: (p: DashParams, board: DashBoard) =>
     bff<DashLeaderboard>(`${DASH_BASE}/leaderboard${dashQs(p, { board })}`, "GET"),
   roleView: (p: DashParams) => bff<DashRoleView>(`${DASH_BASE}/role-view${dashQs(p)}`, "GET"),
+  /** The Recovery dashboard (loans more than 7 days past due). Views ADMIN / RECOVERY_HEAD / RECOVERY_EXECUTIVE. */
+  recovery: (p: DashParams) => bff<DashRecovery>(`${DASH_BASE}/recovery${dashQs(p)}`, "GET"),
   records: (p: DashRecordsParams) =>
     bff<DashRecords>(
       `${DASH_BASE}/records${dashQs(p, {
@@ -4005,6 +4062,8 @@ export type StaffRoleName =
   | "ACCOUNTANT"
   | "COLLECTION_HEAD"
   | "COLLECTION_EXECUTIVE"
+  | "RECOVERY_HEAD"
+  | "RECOVERY_EXECUTIVE"
   | "TELECALLER"
   | "DSA"
   | "ADMIN";
@@ -4558,6 +4617,8 @@ export interface CaseView {
   borrowerName: string | null;
   outstandingPaise: number | null;
   dueDate: string | null;
+  /** COLLECTION (DPD ≤ 7) or RECOVERY (DPD 8+); `assignedOfficer*` is the owner in this stage. */
+  stage?: CollectionStage;
 }
 
 /** Full case detail: case + live DPD + the complete loan/borrower snapshot. */
@@ -4582,6 +4643,10 @@ export interface WorklistRow {
   loan: LoanSummary | null;
   /** Bureau / UAN / work-email trust stars (staff list rows); null when not computed. */
   trust?: TrustSignals | null;
+  /** COLLECTION (DPD ≤ 7) or RECOVERY (DPD 8+). `assignedOfficer*` is the owner in THIS stage. */
+  stage?: CollectionStage;
+  /** The collection officer who held the case before the Recovery handoff (history). */
+  collectionOfficerName?: string | null;
 }
 
 export interface CaseDetailView {
@@ -4593,6 +4658,12 @@ export interface CaseDetailView {
   dpd: number;
   bucket: DpdBucket;
   loan: LoanSummary | null;
+  /** COLLECTION (DPD ≤ 7) or RECOVERY (DPD 8+). `assignedOfficer*` is the owner in THIS stage. */
+  stage?: CollectionStage;
+  collectionOfficerId?: number | null;
+  collectionOfficerName?: string | null;
+  recoveryOfficerId?: number | null;
+  recoveryOfficerName?: string | null;
 }
 
 export interface InteractionView {
@@ -4654,6 +4725,8 @@ export interface SettlementView {
   penaltyDays: number | null;
   paidPaise: number | null;
   grossDuePaise: number | null;
+  /** Which team decides it: COLLECTION (DPD ≤ 7) or RECOVERY (DPD 8+). */
+  stage?: CollectionStage;
 }
 
 /**
@@ -4703,6 +4776,8 @@ export interface CollectionPaymentView {
   /** The loan-ledger payment the Accountant's validation minted; null until validated. */
   ledgerPaymentId: number | null;
   borrowerName: string | null;
+  /** Which team's Head releases it: COLLECTION (DPD ≤ 7) or RECOVERY (DPD 8+). */
+  stage?: CollectionStage;
 }
 
 export interface DpdView {
@@ -4815,8 +4890,12 @@ export const collectionsApi = {
   // calls it any more: opening a case is implicit in assigning an officer from the awaiting-repayment
   // rows on /staff/applications, so the separate "pick a loan, then open a case" list was dropped.
 
-  /** ACTIVE collections officers, for the assignee picker. */
-  listOfficers: () => bff<StaffSummary[]>(`${COLLECTIONS_BASE}/officers`, "GET"),
+  /**
+   * ACTIVE executives for the assignee picker. `stage` RECOVERY → Recovery Executives, COLLECTION →
+   * Collection Executives; omitted, the server picks the caller's own team.
+   */
+  listOfficers: (stage?: CollectionStage | "ALL") =>
+    bff<StaffSummary[]>(`${COLLECTIONS_BASE}/officers${stage ? `?stage=${stage}` : ""}`, "GET"),
 
   listInteractions: (caseId: string) =>
     bff<InteractionView[]>(`${COLLECTIONS_BASE}/cases/${caseId}/interactions`, "GET"),

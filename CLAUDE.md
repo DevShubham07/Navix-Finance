@@ -134,7 +134,7 @@ backend/                       Spring Boot, Maven multi-module (com.navix)
   navix-onboarding/, navix-kyc/ legacy; their routes are denyAll in SecurityConfig — do not build on them
   navix-app/                   ★ the only bootable module: auth, SecurityConfig, JwtAuthFilter, schedulers,
                                dashboard, reports, search, skip trace, BSA, provider workbench, Flyway
-    src/main/resources/db/migration/   V1..V105 (the real schema)
+    src/main/resources/db/migration/   V1..V106 (the real schema)
   (navix-disbursement/ is a dead directory — only a stale target/, not in the pom)
 frontend/src/
   app/(marketing)/             public site — raw-HTML pages from _content/*.ts + marketing-scripts.tsx
@@ -234,6 +234,21 @@ Every newly disbursed loan is auto-assigned to a collections officer (`Collectio
 **Offer journey (`SANCTIONED`).** The borrower walks `OfferStep` (§6); confirming the disbursal
 account routes to `DISBURSEMENT_PENDING` — unless `digio-mandate` is on and the customer holds no
 usable UMRN, in which case the registered mandate hands the file off. A sanction never expires.
+
+**Collection → Recovery handoff (V106).** An overdue loan's stage is computed on read from DPD
+(`navix-common` `CollectionStage`, mirrored in `frontend/src/lib/collections/stage.ts`, threshold
+`RECOVERY_START_DPD = 8`): upcoming + DPD 1–7 = **Collection** (Collection Head/Executive), DPD 8+ =
+**Recovery** (Recovery Head/Executive). One `collection_case` spans both: `assigned_officer_id` is the
+collection officer, `recovery_officer_id` the recovery one (null = the Recovery Head's "Unallocated"
+queue). Every case action (open, assign, interaction, settlement propose/approve/reject, field payment
+raise/approve/reject, manual debit/cancel) refuses the other team's stage with `RECOVERY_STAGE` /
+`COLLECTION_STAGE`; ADMIN acts on both. Collections keeps READ access to handed-off cases. Recovery
+roles' lists (worklist, settlements, payments, officers) are pinned to DPD 8+ server-side. Collection
+notifications use the `TO_STAGE_*` policies so they reach the stage's team. The **Recovery dashboard**
+(`GET /api/dashboard/recovery`, `RecoveryDashboardService`) is the Admin overview's "Recovery (DPD 8+)"
+tab and the Recovery roles' Dashboard: book/unallocated/NPA, recovered ₹ (payments made at DPD 8+),
+closed from recovery, new into recovery, the Collections→Recovery funnel, per-executive table and an
+act-first list.
 
 **Repay → close.** Manual payments go `PENDING_VERIFICATION` → Accountant **verify / reject**. A
 **PayU** payment and a **NACH** debit are recorded `VERIFIED` in one step (gateway- or
@@ -346,6 +361,8 @@ Seam: `frontend/src/lib/api/live-journey.ts`. The borrower can only call borrowe
 | `ACCOUNTANT` | verify / reject repayments; resolve PayU review rows; transactions ledger |
 | `COLLECTION_HEAD` | assign cases, approve/reject settlements and field payments, Loans register, skip trace, mandates console |
 | `COLLECTION_EXECUTIVE` | only their own cases (`CASE_NOT_ASSIGNED` otherwise): interactions, payments, settlement proposals, manual debit |
+| `RECOVERY_HEAD` | the Collection Head's twin for the **Recovery stage** (loans **more than 7 days past due, DPD 8+**): assigns recovery cases, approves recovery settlements/field payments; same screens and tokens; Dashboard = the Recovery dashboard |
+| `RECOVERY_EXECUTIVE` | the Collection Executive's twin for the Recovery stage: only the cases they hold as recovery officer |
 | `TELECALLER` | lead list + call logs + remarks; no lifecycle authority |
 | `DSA` | external agent: own leads only; 3.5% of net disbursed on the lead's first loan, payable once repaid |
 | `ADMIN` | oversight; bypasses role checks and the credit SoD, so may walk a loan solo by switching working role; corrections, flags in Settings, reports, messaging, eSign documents |
@@ -370,7 +387,8 @@ Seam: `frontend/src/lib/api/live-journey.ts`. The borrower can only call borrowe
 
 **Working role (switcher).** A header pill picks the working role: ADMIN → Admin (default), Credit
 Head, Credit Executive, Disbursement Head, Accountant, Collection Head, Collection Executive,
-Telecaller (never DSA); CREDIT_HEAD → Head/Executive; COLLECTION_HEAD → Head/Executive; others fixed.
+Recovery Head, Recovery Executive, Telecaller (never DSA); CREDIT_HEAD / COLLECTION_HEAD /
+RECOVERY_HEAD → Head/Executive; others fixed.
 Each working role shows only its own tabs and buttons. Stored in localStorage
 `navix-staff-working-role:<staffId>`, sent as `X-Acting-Role`, validated by `ActingRole.normalize`
 (illegal values ignored). **Authorization stays on the real JWT role**; `effectiveRole()` only
@@ -497,7 +515,7 @@ capped at 27 days + 5 penalty days (₹1,000) → ₹13,700. Prepaid on 2026-06-
 
 ## 10. Data model & migrations
 
-Flyway migrations live in **`backend/navix-app/src/main/resources/db/migration/`** — **V1..V105**,
+Flyway migrations live in **`backend/navix-app/src/main/resources/db/migration/`** — **V1..V106**,
 contiguous, applied on boot. Each file's header comment explains *why*; the index is
 [`docs/MIGRATIONS.md`](docs/MIGRATIONS.md).
 

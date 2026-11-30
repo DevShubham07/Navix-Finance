@@ -60,12 +60,12 @@ class DebitAuthorizationTest {
     void collectionExecutiveMayDebitOnlyTheirOwnAssignedCase() {
         actAs("COLLECTION_EXECUTIVE");
         org.mockito.Mockito.doThrow(new BusinessException("CASE_NOT_ASSIGNED", "not yours"))
-                .when(collections).assertCaseAccessible(caseId);
+                .when(collections).assertCaseActionable(caseId);
         assertThatThrownBy(() -> service.debit(LOAN, null))
                 .isInstanceOf(BusinessException.class).extracting("code").isEqualTo("CASE_NOT_ASSIGNED");
         verifyNoInteractions(directory);
 
-        org.mockito.Mockito.doNothing().when(collections).assertCaseAccessible(caseId);
+        org.mockito.Mockito.doNothing().when(collections).assertCaseActionable(caseId);
         assertThat(service.debit(LOAN, null).debitId()).isEqualTo(1L);
     }
 
@@ -136,7 +136,7 @@ class DebitAuthorizationTest {
 
             when(cases.findByLoanId(LOAN)).thenReturn(Optional.of(theCase));
             org.mockito.Mockito.doThrow(new BusinessException("CASE_NOT_ASSIGNED", "no"))
-                    .when(collections).assertCaseAccessible(caseId);
+                    .when(collections).assertCaseActionable(caseId);
             assertThatThrownBy(() -> service.debit(LOAN, null)).isInstanceOf(BusinessException.class);
 
             var warns = appender.list.stream()

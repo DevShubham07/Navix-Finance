@@ -18,7 +18,8 @@ import { Th, thBag, describeRegister } from "@/lib/staff/register-th";
 
 const ROLES: StaffRoleName[] = [
   "CREDIT_EXECUTIVE", "CREDIT_HEAD", "DISBURSEMENT_HEAD",
-  "ACCOUNTANT", "COLLECTION_HEAD", "COLLECTION_EXECUTIVE", "TELECALLER", "DSA", "ADMIN",
+  "ACCOUNTANT", "COLLECTION_HEAD", "COLLECTION_EXECUTIVE", "RECOVERY_HEAD", "RECOVERY_EXECUTIVE",
+  "TELECALLER", "DSA", "ADMIN",
 ];
 
 /** Email and token are identity (and the token is a secret), so only role and expiry filter. */

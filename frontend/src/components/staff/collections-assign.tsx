@@ -22,6 +22,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, UserPlus } from "lucide-react";
 import { Dialog, DialogFooter, DialogHeader, DialogTitle, ErrorState, Select, toast } from "@/components/ui";
 import { collectionsApi } from "@/lib/api/applications";
+import { canActOnStage, stageLockReason, type CollectionStage } from "@/lib/collections/stage";
 import { errMessage, useStaffMe, useCan } from "@/components/staff/pipeline/hooks";
 import { DEFAULT_BULK_CONCURRENCY, runWithConcurrency } from "@/lib/staff/queue-bulk";
 import {
@@ -75,13 +76,20 @@ function useAssignOfficer(loanId: number) {
 
 /** One request for the whole page: every row observes this key, so React Query serves them all from
  *  one cache entry and `staleTime` stops a refetch storm as rows mount across pagination. */
-function useCollectionOfficers(enabled = true) {
+function useCollectionOfficers(enabled = true, stage?: CollectionStage) {
   return useQuery({
-    queryKey: ["collection-officers"],
-    queryFn: collectionsApi.listOfficers,
+    // One cache entry per team: a recovery-stage row lists Recovery Executives, a collection one
+    // Collection Executives (the server would refuse the wrong team with INVALID_OFFICER).
+    queryKey: ["collection-officers", stage ?? "OWN"],
+    queryFn: () => collectionsApi.listOfficers(stage),
     staleTime: 60_000,
     enabled,
   });
+}
+
+/** "recovery executive" / "collections executive", for copy. */
+function execNoun(stage?: CollectionStage): string {
+  return stage === "RECOVERY" ? "recovery executive" : "collections executive";
 }
 
 /** "Assign to me" for a Collection Head / Admin working as one: the staffer's own id, put at the top. */
@@ -99,14 +107,17 @@ export function WorklistAssignActions({
   loanId,
   assignedOfficerName,
   compact,
+  stage,
 }: {
   loanId: number;
   assignedOfficerName?: string | null;
   compact?: boolean;
+  /** The row's live stage. A Head of the other team gets the read-only badge, not the button. */
+  stage?: CollectionStage;
 }) {
   const role = useStaffMe().data?.role;
   const can = useCan();
-  const canManage = role != null && can("collections:manage");
+  const canManage = role != null && can("collections:manage") && canActOnStage(role, stage);
   const [open, setOpen] = React.useState(false);
 
   if (!canManage) {
@@ -122,7 +133,7 @@ export function WorklistAssignActions({
         title={
           assignedOfficerName
             ? `Assigned to ${assignedOfficerName} — reassign`
-            : "Assign a collections executive"
+            : `Assign a ${execNoun(stage)}`
         }
       >
         <UserPlus size={14} /> {assignedOfficerName ? "Reassign" : "Assign"}
@@ -131,6 +142,7 @@ export function WorklistAssignActions({
         <AssignDialog
           loanId={loanId}
           assignedOfficerName={assignedOfficerName}
+          stage={stage}
           onClose={() => setOpen(false)}
         />
       )}
@@ -160,28 +172,34 @@ function OfficerBadge({ name }: { name: string }) {
 function AssignDialog({
   loanId,
   assignedOfficerName,
+  stage,
   onClose,
 }: {
   loanId: number;
   assignedOfficerName?: string | null;
+  stage?: CollectionStage;
   onClose: () => void;
 }) {
   const [officerId, setOfficerId] = React.useState("");
 
-  const officersQ = useCollectionOfficers();
+  const officersQ = useCollectionOfficers(true, stage);
+  const noun = execNoun(stage);
   const self = useSelfOption();
   const officers = (officersQ.data ?? []).filter((s) => String(s.id) !== self?.id);
 
   const assign = useAssignOfficer(loanId);
 
   return (
-    <Dialog open onClose={onClose} className="max-w-md" aria-label="Assign a collections executive">
+    <Dialog open onClose={onClose} className="max-w-md" aria-label={`Assign a ${noun}`}>
       <DialogHeader>
-        <DialogTitle>Assign collections · Loan #{loanId}</DialogTitle>
+        <DialogTitle>
+          Assign {stage === "RECOVERY" ? "recovery" : "collections"} · Loan #{loanId}
+        </DialogTitle>
         <p className="text-sm text-muted">
           {assignedOfficerName
             ? `Currently with ${assignedOfficerName}.`
-            : "Only ACTIVE collections executives can be assigned."}
+            : `Only ACTIVE ${noun}s can be assigned.`}
+          {stage === "RECOVERY" && " This loan is more than 7 days past due, so it is a Recovery case."}
         </p>
       </DialogHeader>
 
@@ -195,10 +213,10 @@ function AssignDialog({
           className="py-4"
         />
       ) : officers.length === 0 && !self ? (
-        <p className="text-sm text-muted">No active collections executives.</p>
+        <p className="text-sm text-muted">No active {noun}s.</p>
       ) : (
         <Select
-          label="Collections executive"
+          label={stage === "RECOVERY" ? "Recovery executive" : "Collections executive"}
           value={officerId}
           onChange={(e) => setOfficerId(e.target.value)}
         >
@@ -245,16 +263,20 @@ export function InlineOfficerSelect({
   loanId,
   officerId,
   officerName,
+  stage,
 }: {
   loanId: number;
   officerId: number | null;
   officerName: string | null;
+  /** The row's live stage: the picker lists that team, and the other team's Head reads it only. */
+  stage?: CollectionStage;
 }) {
   const role = useStaffMe().data?.role;
   const can = useCan();
-  const canManage = role != null && can("collections:manage");
+  const roleCanManage = role != null && can("collections:manage");
+  const canManage = roleCanManage && canActOnStage(role, stage);
 
-  const officersQ = useCollectionOfficers(canManage);
+  const officersQ = useCollectionOfficers(canManage, stage);
   const assign = useAssignOfficer(loanId);
 
   const current = officerId != null ? String(officerId) : "";
@@ -292,7 +314,9 @@ export function InlineOfficerSelect({
 
   // A Collection Executive reads this column, they never set it (the backend gates assignOfficer to
   // the Head). Also the state while `useStaffMe` is in flight — fail closed.
-  if (!canManage) return <>{readOnlyName}</>;
+  if (!canManage) {
+    return roleCanManage && stage ? <span title={stageLockReason(stage)}>{readOnlyName}</span> : <>{readOnlyName}</>;
+  }
 
   // One broken officers request shouldn't paint every row on the page red; the reason goes on hover.
   if (officersQ.error) {
@@ -301,7 +325,7 @@ export function InlineOfficerSelect({
     );
   }
   if (!officersQ.isLoading && options.length === 0) {
-    return <span title="No active collections executives">{readOnlyName}</span>;
+    return <span title={`No active ${execNoun(stage)}s`}>{readOnlyName}</span>;
   }
 
   const selectedLabel = options.find((o) => o.value === value)?.label;
@@ -322,7 +346,7 @@ export function InlineOfficerSelect({
     <div className="relative w-[11.5rem]">
       <div className="flex items-center gap-1">
         <Select
-          aria-label={`Collections executive for loan #${loanId}`}
+          aria-label={`${stage === "RECOVERY" ? "Recovery" : "Collections"} executive for loan #${loanId}`}
           title={selectedLabel ?? undefined}
           className="!mb-0 w-40"
           value={value}
@@ -378,10 +402,13 @@ export function BulkAssignOfficerDialog({
   open,
   onClose,
   onDone,
+  stage,
 }: {
   loanIds: number[];
   open: boolean;
   onClose: () => void;
+  /** The stage every selected loan is in (the page only offers bulk assign over one stage). */
+  stage?: CollectionStage;
   /** Called once the loop finishes (success or partial failure) — the caller clears its selection
    *  here, while the dialog stays open showing the "n assigned, m failed" summary. */
   onDone?: () => void;
@@ -405,7 +432,7 @@ export function BulkAssignOfficerDialog({
     }
   }, [open]);
 
-  const officersQ = useCollectionOfficers(open && canManage);
+  const officersQ = useCollectionOfficers(open && canManage, stage);
   const self = useSelfOption();
   const officers = (officersQ.data ?? []).filter((s) => String(s.id) !== self?.id);
 
@@ -457,7 +484,7 @@ export function BulkAssignOfficerDialog({
         </DialogTitle>
         <p className="text-sm text-muted">
           Each selected loan is assigned to this executive, up to {DEFAULT_BULK_CONCURRENCY} at a time.
-          Only ACTIVE collections executives can be assigned.
+          Only ACTIVE {execNoun(stage)}s can be assigned.
         </p>
       </DialogHeader>
 
@@ -501,10 +528,10 @@ export function BulkAssignOfficerDialog({
               className="py-4"
             />
           ) : officers.length === 0 && !self ? (
-            <p className="text-sm text-muted">No active collections executives.</p>
+            <p className="text-sm text-muted">No active {execNoun(stage)}s.</p>
           ) : (
             <Select
-              label="Collections executive"
+              label={stage === "RECOVERY" ? "Recovery executive" : "Collections executive"}
               value={officerId}
               onChange={(e) => setOfficerId(e.target.value)}
             >

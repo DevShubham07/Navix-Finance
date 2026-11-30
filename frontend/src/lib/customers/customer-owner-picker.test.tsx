@@ -52,7 +52,7 @@ describe("<CustomerOwnerPicker/> roster loading", () => {
     await waitFor(() => expect(screen.getByRole("option", { name: "Bilal Khan (CREDIT_EXECUTIVE)" })).toBeInTheDocument());
     // The shared ["staff-picker", role] keys: one request per role an ADMIN may assign to.
     expect(spy.mock.calls.map(([role]) => role).sort()).toEqual(
-      ["COLLECTION_EXECUTIVE", "CREDIT_EXECUTIVE", "TELECALLER"],
+      ["COLLECTION_EXECUTIVE", "CREDIT_EXECUTIVE", "RECOVERY_EXECUTIVE", "TELECALLER"],
     );
   });
 

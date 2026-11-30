@@ -39,7 +39,7 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class MandateDashboardService {
 
-    private static final Set<String> ALLOWED = Set.of("COLLECTION_HEAD", "ADMIN");
+    private static final Set<String> ALLOWED = Set.of("COLLECTION_HEAD", "RECOVERY_HEAD", "ADMIN");
     private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
     private static final int MAX_PAGE_SIZE = 100;
     static final int SERIES_DAYS = 30;
@@ -411,7 +411,7 @@ public class MandateDashboardService {
         CurrentActor actor = ActorContext.get();
         String role = actor == null ? null : actor.role();
         if (role == null || !ALLOWED.contains(role)) {
-            throw new BusinessException("FORBIDDEN_ROLE", "This action requires role COLLECTION_HEAD or ADMIN");
+            throw new BusinessException("FORBIDDEN_ROLE", "This action requires role COLLECTION_HEAD, RECOVERY_HEAD or ADMIN");
         }
     }
 

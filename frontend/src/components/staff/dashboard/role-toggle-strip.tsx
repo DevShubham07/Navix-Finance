@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Banknote, Calculator, ClipboardCheck, HandCoins, Headset, ShieldCheck, UserCheck, Users } from "lucide-react";
+import { Banknote, Calculator, ClipboardCheck, HandCoins, Headset, ShieldAlert, ShieldCheck, Siren, UserCheck, Users } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { DashView } from "@/lib/api/applications";
 import { cn } from "@/lib/utils";
@@ -14,6 +14,8 @@ const ICONS: Record<DashView, LucideIcon> = {
   CREDIT_EXECUTIVE: UserCheck,
   COLLECTION_HEAD: HandCoins,
   COLLECTION_EXECUTIVE: Users,
+  RECOVERY_HEAD: ShieldAlert,
+  RECOVERY_EXECUTIVE: Siren,
   TELECALLER: Headset,
   DISBURSEMENT_HEAD: Banknote,
   ACCOUNTANT: Calculator,

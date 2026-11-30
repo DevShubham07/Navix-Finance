@@ -1,12 +1,13 @@
 import type { DashTone, DpdBucket } from "@/lib/api/applications";
 
-export const COLLECTION_BUCKETS: ReadonlyArray<{ bucket: DpdBucket; label: string }> = [
-  { bucket: "UPCOMING", label: "Upcoming" },
-  { bucket: "T0_T7", label: "1–7 DPD" },
-  { bucket: "T8_T30", label: "8–30 DPD" },
-  { bucket: "T30_T60", label: "31–60 DPD" },
-  { bucket: "T60_T90", label: "61–90 DPD" },
-  { bucket: "T90_PLUS", label: "90+ DPD" },
+/** `minDpd` is the bucket's first day past due — what the Collection/Recovery stage is read off. */
+export const COLLECTION_BUCKETS: ReadonlyArray<{ bucket: DpdBucket; label: string; minDpd: number }> = [
+  { bucket: "UPCOMING", label: "Upcoming", minDpd: 0 },
+  { bucket: "T0_T7", label: "1–7 DPD", minDpd: 1 },
+  { bucket: "T8_T30", label: "8–30 DPD", minDpd: 8 },
+  { bucket: "T30_T60", label: "31–60 DPD", minDpd: 31 },
+  { bucket: "T60_T90", label: "61–90 DPD", minDpd: 61 },
+  { bucket: "T90_PLUS", label: "90+ DPD", minDpd: 91 },
 ];
 
 /** One colour per bucket, shared by the overview cards and the working page's bucket switcher. */

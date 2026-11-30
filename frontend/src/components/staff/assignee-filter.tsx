@@ -13,11 +13,14 @@ export type AssigneeOption = {
   outstandingPaise?: number;
 };
 
-/** ACTIVE collections executives — same query key as collections-assign.tsx so the cache is shared. */
+/**
+ * ACTIVE executives of both teams (Collection + Recovery) for filters over a register that shows both
+ * stages; a recovery role gets Recovery Executives only (the server pins it).
+ */
 export function useCollectionOfficerOptions() {
   return useQuery({
-    queryKey: ["collection-officers"],
-    queryFn: collectionsApi.listOfficers,
+    queryKey: ["collection-officers", "ALL"],
+    queryFn: () => collectionsApi.listOfficers("ALL"),
     staleTime: 60_000,
   });
 }

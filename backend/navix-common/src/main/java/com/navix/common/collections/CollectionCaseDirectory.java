@@ -46,4 +46,12 @@ public interface CollectionCaseDirectory {
      * @return loan ids assigned to that officer, empty when they hold no cases
      */
     Set<Long> loanIdsAssignedTo(Long officerStaffId);
+
+    /**
+     * The loan ids whose case {@code recoveryOfficerStaffId} holds as RECOVERY officer (the DPD 8+ owner,
+     * see {@link CollectionStage}). The recovery twin of {@link #loanIdsAssignedTo}.
+     */
+    default Set<Long> loanIdsInRecoveryAssignedTo(Long recoveryOfficerStaffId) {
+        return Set.of();
+    }
 }

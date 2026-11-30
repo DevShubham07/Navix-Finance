@@ -91,6 +91,20 @@ class AudienceResolverTest {
     }
 
     @Test
+    void stageHeadsAreTheRecoveryHeadsOnceTheLoanIsInRecovery() {
+        when(staff.contactsByRole("COLLECTION_HEAD")).thenReturn(List.of(staffContact(8, "COLLECTION_HEAD")));
+        when(staff.contactsByRole("RECOVERY_HEAD")).thenReturn(List.of(staffContact(15, "RECOVERY_HEAD")));
+
+        List<ContactInfo> collection = resolver().resolve(Set.of(RecipientPolicy.TO_STAGE_HEADS),
+                NotificationContext.builder().build());
+        List<ContactInfo> recovery = resolver().resolve(Set.of(RecipientPolicy.TO_STAGE_HEADS),
+                NotificationContext.builder().recoveryStage(true).build());
+
+        assertThat(collection).extracting(ContactInfo::id).containsExactly(8L);
+        assertThat(recovery).extracting(ContactInfo::id).containsExactly(15L);
+    }
+
+    @Test
     void explicitStaffSubjectIsUsedDirectly() {
         // An invited staffer has no staff row yet, so the listener supplies the contact inline.
         ContactInfo invitee = new ContactInfo(RecipientType.STAFF, 0L, "New Hire", "new@navix.test", null, "ACCOUNTANT");

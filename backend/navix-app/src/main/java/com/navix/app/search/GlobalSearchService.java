@@ -133,8 +133,8 @@ public class GlobalSearchService {
         return switch (role) {
             case "ADMIN" -> List.of(Group.CUSTOMER, Group.APPLICATION, Group.LOAN, Group.COLLECTIONS,
                     Group.LEAD, Group.STAFF, Group.BLOCKLIST);
-            case "COLLECTION_HEAD" -> List.of(Group.CUSTOMER, Group.APPLICATION, Group.COLLECTIONS, Group.LOAN);
-            case "COLLECTION_EXECUTIVE" -> List.of(Group.CUSTOMER, Group.APPLICATION, Group.COLLECTIONS);
+            case "COLLECTION_HEAD", "RECOVERY_HEAD" -> List.of(Group.CUSTOMER, Group.APPLICATION, Group.COLLECTIONS, Group.LOAN);
+            case "COLLECTION_EXECUTIVE", "RECOVERY_EXECUTIVE" -> List.of(Group.CUSTOMER, Group.APPLICATION, Group.COLLECTIONS);
             case "TELECALLER" -> List.of(Group.CUSTOMER, Group.LEAD);
             // Credit / disbursement / accounting all work the application pipeline over the book.
             default -> List.of(Group.CUSTOMER, Group.APPLICATION);

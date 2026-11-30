@@ -8,6 +8,7 @@ import { CalendarTab } from "./tabs/calendar-tab";
 import { CollectionAllocationTab } from "./tabs/collection-allocation-tab";
 import { CompaniesTab } from "./tabs/companies-tab";
 import { MapTab } from "./tabs/map-tab";
+import { RecoveryTab } from "./tabs/recovery-tab";
 import { CreditReportTab, SalesReportTab } from "./tabs/staff-report-tab";
 import { TeamPerformance } from "./tabs/team-performance";
 import { AccountantView } from "./views/accountant-view";
@@ -35,7 +36,8 @@ export type AdminTabId =
   | "companies"
   | "credit-report"
   | "sales-report"
-  | "allocation";
+  | "allocation"
+  | "recovery";
 
 export const ADMIN_TABS: { id: AdminTabId; label: string }[] = [
   { id: "snapshot", label: "Business Snapshot" },
@@ -46,6 +48,8 @@ export const ADMIN_TABS: { id: AdminTabId; label: string }[] = [
   { id: "credit-report", label: "Credit Executive Report" },
   { id: "sales-report", label: "Sales Ops Report" },
   { id: "allocation", label: "Collection Allocation" },
+  // Loans more than 7 days past due — its own tab so the collections figures above stay as they were.
+  { id: "recovery", label: "Recovery (DPD 8+)" },
 ];
 
 export const ADMIN_TAB_REGISTRY: Record<AdminTabId, React.ComponentType<DashTabProps>> = {
@@ -57,6 +61,7 @@ export const ADMIN_TAB_REGISTRY: Record<AdminTabId, React.ComponentType<DashTabP
   "credit-report": CreditReportTab,
   "sales-report": SalesReportTab,
   allocation: CollectionAllocationTab,
+  recovery: RecoveryTab,
 };
 
 export const ROLE_VIEW_REGISTRY: Record<Exclude<DashView, "ADMIN">, React.ComponentType<DashTabProps>> = {
@@ -64,6 +69,8 @@ export const ROLE_VIEW_REGISTRY: Record<Exclude<DashView, "ADMIN">, React.Compon
   CREDIT_EXECUTIVE: CreditView,
   COLLECTION_HEAD: CollectionView,
   COLLECTION_EXECUTIVE: CollectionView,
+  RECOVERY_HEAD: RecoveryTab,
+  RECOVERY_EXECUTIVE: RecoveryTab,
   TELECALLER: TelecallerView,
   DISBURSEMENT_HEAD: DisbursementView,
   ACCOUNTANT: AccountantView,

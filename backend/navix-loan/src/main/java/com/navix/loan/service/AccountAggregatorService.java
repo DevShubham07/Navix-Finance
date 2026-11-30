@@ -59,7 +59,8 @@ public class AccountAggregatorService {
     public static final String AA_REPORT = "AA_REPORT";
     /** Roles that may see AA detail and pull on demand. Everyone else (DSA, TELECALLER, …) is refused. */
     public static final Set<String> STAFF_ROLES = Set.of(
-            "ADMIN", "CREDIT_HEAD", "CREDIT_EXECUTIVE", "COLLECTION_HEAD", "COLLECTION_EXECUTIVE");
+            "ADMIN", "CREDIT_HEAD", "CREDIT_EXECUTIVE", "COLLECTION_HEAD", "COLLECTION_EXECUTIVE",
+            "RECOVERY_HEAD", "RECOVERY_EXECUTIVE");
 
     private static final String PASS = ApplicationVerificationService.PASS;
     private static final String REVIEW = ApplicationVerificationService.REVIEW;

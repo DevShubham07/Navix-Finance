@@ -60,7 +60,8 @@ public class DecisionHistoryService {
     /** Which roles a Head may inspect. Heads only — everyone else sees just themselves. */
     private static final Map<String, Set<String>> TEAM_OF = Map.of(
             "CREDIT_HEAD", Set.of("CREDIT_HEAD", "CREDIT_EXECUTIVE"),
-            "COLLECTION_HEAD", Set.of("COLLECTION_HEAD", "COLLECTION_EXECUTIVE"));
+            "COLLECTION_HEAD", Set.of("COLLECTION_HEAD", "COLLECTION_EXECUTIVE"),
+            "RECOVERY_HEAD", Set.of("RECOVERY_HEAD", "RECOVERY_EXECUTIVE"));
 
     private final ApplicationEventRepository eventRepository;
     private final CustomerProfileRepository profileRepository;

@@ -18,14 +18,14 @@ describe("RoleSwitcher", () => {
     success.mockClear();
   });
 
-  it("ADMIN: pill lists the 8 working roles, checks the current, switches and persists", () => {
+  it("ADMIN: pill lists the 10 working roles, checks the current, switches and persists", () => {
     wrap(<RoleSwitcher staffId="9" realRole="ADMIN" role="CREDIT_HEAD" />);
     const pill = screen.getByRole("button", { name: "Switch role, currently Credit Head" });
     expect(pill).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(pill);
 
     const items = screen.getAllByRole("menuitemradio");
-    expect(items).toHaveLength(8);
+    expect(items).toHaveLength(10);
     expect(items[0]).toHaveTextContent("Administrator");
     expect(screen.getByText("Staff, settings and company-wide oversight")).toBeInTheDocument();
     expect(screen.getByText("Assign leads and monitor your team")).toBeInTheDocument();

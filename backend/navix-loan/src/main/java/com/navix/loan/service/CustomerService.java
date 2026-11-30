@@ -148,7 +148,7 @@ public class CustomerService {
      * frontend copy only drives wording — this set is the enforcement.
      */
     private static final Set<String> FULL_CUSTOMER_VIEW_ROLES =
-            Set.of("ADMIN", "CREDIT_HEAD", "COLLECTION_HEAD", "DISBURSEMENT_HEAD");
+            Set.of("ADMIN", "CREDIT_HEAD", "COLLECTION_HEAD", "RECOVERY_HEAD", "DISBURSEMENT_HEAD");
 
     /** IST, matching {@code ApplicationFlowService} — day boundaries are an Indian business day. */
     private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
@@ -215,8 +215,10 @@ public class CustomerService {
         // lifecycle actions, so logging a call, an interaction or a payment never earns visibility.
         // Their book is the collection cases assigned to them, which lives in navix-collections and
         // is reached through the port rather than a cross-module repository.
-        Collection<Long> collectionLoanIds =
-                nullSafe(collectionCaseDirectory.loanIdsAssignedTo(staffId));
+        // A Recovery Executive's book is the cases they hold as recovery officer (DPD 8+); a collection
+        // officer keeps seeing the borrowers they handed off (the history is theirs).
+        Set<Long> collectionLoanIds = new HashSet<>(nullSafe(collectionCaseDirectory.loanIdsAssignedTo(staffId)));
+        collectionLoanIds.addAll(nullSafe(collectionCaseDirectory.loanIdsInRecoveryAssignedTo(staffId)));
         if (!collectionLoanIds.isEmpty()) {
             owned.addAll(nullSafe(loanRepository.findCustomerIdsByIdIn(collectionLoanIds)));
         }
@@ -1338,7 +1340,7 @@ public class CustomerService {
      */
     @Transactional
     public CustomerDetail assignOwner(Long customerId, Long staffId) {
-        requireRole("CREDIT_HEAD", "COLLECTION_HEAD", "TELECALLER");
+        requireRole("CREDIT_HEAD", "COLLECTION_HEAD", "RECOVERY_HEAD", "TELECALLER");
         // Ensure the customer exists (404 otherwise).
         detail(customerId);
 

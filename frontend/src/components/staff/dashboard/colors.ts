@@ -121,6 +121,8 @@ export const ROLE_TONE: Record<string, DashTone> = {
   CREDIT_EXECUTIVE: "emerald",
   COLLECTION_HEAD: "red",
   COLLECTION_EXECUTIVE: "red",
+  RECOVERY_HEAD: "amber",
+  RECOVERY_EXECUTIVE: "amber",
   TELECALLER: "orange",
   DISBURSEMENT_HEAD: "violet",
   ACCOUNTANT: "sky",

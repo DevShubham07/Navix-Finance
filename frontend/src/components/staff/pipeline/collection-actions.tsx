@@ -15,6 +15,7 @@
  */
 
 import * as React from "react";
+import { STAGE_LABEL, canActOnStage, stageLockReason, stageOf, type CollectionStage } from "@/lib/collections/stage";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { Loader2, ArrowRight, UserPlus } from "lucide-react";
@@ -32,19 +33,31 @@ export function useCollectionCases() {
   });
 }
 
+/** Whole IST days from `dueDate` (yyyy-MM-dd) to today, floored at 0. */
+function daysPastDue(dueDate: string): number {
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+  const ms = Date.parse(`${today}T00:00:00Z`) - Date.parse(`${dueDate.slice(0, 10)}T00:00:00Z`);
+  return Math.max(0, Math.round(ms / 86_400_000));
+}
+
 export function CollectionAssignActions({ app, compact }: { app: ApplicationView; compact?: boolean }) {
   const qc = useQueryClient();
   const role = useStaffMe().data?.role;
   const can = useCan();
-  const canManage = role != null && can("collections:manage");
-  const canInteract = role != null && can("collections:interact");
 
   const casesQ = useCollectionCases();
   const kase: CaseView | undefined = (casesQ.data ?? []).find((c) => c.loanId === app.loanId);
 
+  // Collection (DPD <= 7) vs Recovery (DPD 8+): only the stage's own team acts (ADMIN on both).
+  const stage: CollectionStage =
+    kase?.stage ?? stageOf(app.loanDueDate ? daysPastDue(app.loanDueDate) : 0);
+  const stageOk = canActOnStage(role, stage);
+  const canManage = role != null && can("collections:manage") && stageOk;
+  const canInteract = role != null && can("collections:interact") && stageOk;
+
   const officersQ = useQuery({
-    queryKey: ["collection-officers"],
-    queryFn: collectionsApi.listOfficers,
+    queryKey: ["collection-officers", stage],
+    queryFn: () => collectionsApi.listOfficers(stage),
     staleTime: 60_000,
     enabled: canManage,
   });
@@ -81,7 +94,18 @@ export function CollectionAssignActions({ app, compact }: { app: ApplicationView
 
   // No loan minted yet → nothing collectible. (Shouldn't happen in the ACTIVE/OVERDUE queues,
   // but the row renders for any application, so fail closed rather than crash on a null loanId.)
-  if (app.loanId == null || !(canManage || canInteract)) return null;
+  if (app.loanId == null) return null;
+  if (!(canManage || canInteract)) {
+    // The other team's loan: show who holds it, read-only, with why there is no button.
+    return kase?.assignedOfficerName && !stageOk ? (
+      <span
+        className="max-w-[9rem] truncate rounded-full bg-grey-100 px-2 py-0.5 text-xs font-semibold text-muted"
+        title={stageLockReason(stage)}
+      >
+        {STAGE_LABEL[stage]} · {kase.assignedOfficerName}
+      </span>
+    ) : null;
+  }
 
   // On a queue ROW the picker used to be hidden entirely (a full-width <select> forces the register
   // to scroll sideways), which left a Head able to SEE the assignment but never change it — the
@@ -93,6 +117,7 @@ export function CollectionAssignActions({ app, compact }: { app: ApplicationView
         <WorklistAssignActions
           loanId={app.loanId}
           assignedOfficerName={kase?.assignedOfficerName}
+          stage={stage}
           compact
         />
         {kase && (
@@ -146,11 +171,13 @@ export function CollectionAssignActions({ app, compact }: { app: ApplicationView
               className="py-2"
             />
           ) : officers.length === 0 ? (
-            <span className="text-xs text-muted">No active collections executives</span>
+            <span className="text-xs text-muted">
+              No active {stage === "RECOVERY" ? "recovery" : "collections"} executives
+            </span>
           ) : (
             <>
               <Select
-                aria-label="Collections executive"
+                aria-label={stage === "RECOVERY" ? "Recovery executive" : "Collections executive"}
                 className="!mb-0"
                 value={officerId}
                 onChange={(e) => setOfficerId(e.target.value)}

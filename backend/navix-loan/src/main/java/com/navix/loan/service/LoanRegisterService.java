@@ -88,7 +88,7 @@ public class LoanRegisterService {
     @Transactional(readOnly = true)
     public List<LoanRegisterRow> list(String status, String q, LocalDate from, LocalDate to) {
         rejectDsa();
-        requireRole("COLLECTION_HEAD");
+        requireRole("COLLECTION_HEAD", "RECOVERY_HEAD");
 
         List<Loan> loans = loanRepository.findAllForRegister(from, to);
         if (loans.isEmpty()) {
@@ -151,7 +151,7 @@ public class LoanRegisterService {
     public Page page(String q, String segment, LocalDate from, LocalDate to, Map<String, String> filterParams,
             String sort, String dir, int page, int size) {
         rejectDsa();
-        requireRole("COLLECTION_HEAD");
+        requireRole("COLLECTION_HEAD", "RECOVERY_HEAD");
         LocalDate today = LocalDate.now();
         int safeSize = Math.max(1, Math.min(size, MAX_PAGE_SIZE));
         int safePage = Math.max(1, page);
@@ -228,7 +228,7 @@ public class LoanRegisterService {
     public SqlFacets.Facet facet(String column, String q, String segment, LocalDate from, LocalDate to,
             Map<String, String> filterParams, String search) {
         rejectDsa();
-        requireRole("COLLECTION_HEAD");
+        requireRole("COLLECTION_HEAD", "RECOVERY_HEAD");
         LoanRegisterQuery.Filter filter = filter(q, segment, from, to, LocalDate.now());
         FilterSpec spec = sqlSpec(FilterSpec.parse(filterParams, LoanRegisterQuery.PARSE_COLUMNS)).without(column);
         if (OFFICER.equals(column)) {

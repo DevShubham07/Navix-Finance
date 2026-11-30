@@ -51,7 +51,7 @@ import { EmptyState, ErrorState, InfoTooltip, Skeleton } from "@/components/ui";
 
 /** Roles that don't drive the credit/disbursement pipeline but do need the repayment/closed
  * back-office panels (see `RoleQueues`) — previously left with "no application-pipeline queue". */
-const BACK_OFFICE_ROLES: StaffRole[] = ["COLLECTION_HEAD", "COLLECTION_EXECUTIVE"];
+const BACK_OFFICE_ROLES: StaffRole[] = ["COLLECTION_HEAD", "COLLECTION_EXECUTIVE", "RECOVERY_HEAD", "RECOVERY_EXECUTIVE"];
 
 export default function StaffApplicationsPage() {
   return (
@@ -163,6 +163,9 @@ function RoleQueues({ role, realRole, meId }: { role: StaffRole; realRole: Staff
   // Executive gets their own tabbed repayment book instead (see CollectionExecutiveDesk).
   const showBothRepaymentPanels = role === "ACCOUNTANT";
   const showAwaitingRepayment = showBothRepaymentPanels || role === "COLLECTION_HEAD";
+  // The Recovery desk mirrors the Collection desk; its lists are pinned server-side to DPD 8+.
+  const head = role === "COLLECTION_HEAD" || role === "RECOVERY_HEAD";
+  const executive = role === "COLLECTION_EXECUTIVE" || role === "RECOVERY_EXECUTIVE";
 
   return (
     <div className="space-y-8">
@@ -184,9 +187,9 @@ function RoleQueues({ role, realRole, meId }: { role: StaffRole; realRole: Staff
         </>
       )}
 
-      {role === "COLLECTION_HEAD" && <CollectionPaymentApprovalQueue />}
+      {head && <CollectionPaymentApprovalQueue />}
 
-      {role === "COLLECTION_EXECUTIVE" && <CollectionExecutiveDesk />}
+      {executive && <CollectionExecutiveDesk />}
 
       {showAwaitingRepayment && <AwaitingRepaymentPanel />}
       {showBothRepaymentPanels && <ClosedPanel />}

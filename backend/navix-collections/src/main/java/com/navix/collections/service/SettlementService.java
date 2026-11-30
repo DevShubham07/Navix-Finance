@@ -47,11 +47,11 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class SettlementService {
 
-    /** Role a settlement proposer must hold (a collections officer). */
-    private static final String OFFICER_ROLE = "COLLECTION_EXECUTIVE";
-
-    /** Role that approves a settlement (collections management). */
-    private static final String MANAGER_ROLE = "COLLECTION_HEAD";
+    // Proposers: either team's executives or heads; approvers: the two heads. Which team may act on a
+    // given settlement is the loan's live CollectionStage (Collection up to DPD 7, Recovery from DPD 8).
+    private static final String[] DESK_ROLES = {"COLLECTION_EXECUTIVE", "COLLECTION_HEAD",
+            "RECOVERY_EXECUTIVE", "RECOVERY_HEAD"};
+    private static final String[] HEAD_ROLES = {"COLLECTION_HEAD", "RECOVERY_HEAD"};
 
     private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
 
@@ -111,8 +111,8 @@ public class SettlementService {
     @Transactional
     public SettlementView propose(UUID caseId, long settlementAmountPaise) {
         // A collections officer (or the Head/ADMIN) proposes; not just any staff actor.
-        requireOneOf(OFFICER_ROLE, MANAGER_ROLE);
-        collectionsService.assertCaseAccessible(caseId);
+        requireOneOf(DESK_ROLES);
+        collectionsService.assertCaseActionable(caseId);
         CollectionCase c = caseRepository.findById(caseId)
                 .orElseThrow(() -> new ResourceNotFoundException("CollectionCase", String.valueOf(caseId)));
         Settlement s = new Settlement();
@@ -134,10 +134,11 @@ public class SettlementService {
     @Transactional
     public SettlementView approve(UUID settlementId) {
         // Only a Collection Head (or ADMIN) approves — in addition to the proposer≠approver SoD below.
-        requireOneOf(MANAGER_ROLE);
+        requireOneOf(HEAD_ROLES);
         Settlement s = settlementRepository.findById(settlementId)
                 .orElseThrow(() -> new ResourceNotFoundException("Settlement", String.valueOf(settlementId)));
         requirePending(s);
+        collectionsService.assertCaseActionable(s.getCollectionCaseId()); // the stage's own Head decides
         long approver = actorStaffId();
         Long proposedBy = s.getProposedBy();
         if (proposedBy != null && proposedBy == approver) {
@@ -169,10 +170,11 @@ public class SettlementService {
      */
     @Transactional
     public SettlementView reject(UUID settlementId) {
-        requireOneOf(MANAGER_ROLE);
+        requireOneOf(HEAD_ROLES);
         Settlement s = settlementRepository.findById(settlementId)
                 .orElseThrow(() -> new ResourceNotFoundException("Settlement", String.valueOf(settlementId)));
         requirePending(s);
+        collectionsService.assertCaseActionable(s.getCollectionCaseId());
         long rejecter = actorStaffId();
         Long proposedBy = s.getProposedBy();
         if (proposedBy != null && proposedBy == rejecter) {
@@ -242,7 +244,7 @@ public class SettlementService {
     @Transactional(readOnly = true)
     public List<SettlementView> listAll() {
         requireNonDsaStaff();
-        requireOneOf(OFFICER_ROLE, MANAGER_ROLE);
+        requireOneOf(DESK_ROLES);
         Set<UUID> scoped = collectionsService.scopedCaseIdsOrNull();
         List<Settlement> settlements = settlementRepository.findAll(org.springframework.data.domain.Sort.by(
                 org.springframework.data.domain.Sort.Direction.DESC, "createdAt")).stream()
@@ -268,11 +270,17 @@ public class SettlementService {
             if (c.getAssignedOfficerId() != null) {
                 staffIds.add(c.getAssignedOfficerId());
             }
+            if (c.getRecoveryOfficerId() != null) {
+                staffIds.add(c.getRecoveryOfficerId());
+            }
         }
         Map<Long, String> names = staffDirectory.namesFor(staffIds);
         Map<Long, LoanSummary> loans = loanIds.isEmpty() ? Map.of() : loanDirectory.findLoans(loanIds);
         Map<Long, LoanDues> dues = loanIds.isEmpty() ? Map.of() : loanDirectory.findDues(loanIds);
-        return settlements.stream().map(s -> toView(s, names, cases, loans, dues)).toList();
+        com.navix.common.collections.CollectionStage pinned = collectionsService.pinnedStageOrNull();
+        return settlements.stream().map(s -> toView(s, names, cases, loans, dues))
+                .filter(v -> pinned == null || v.stage() == pinned)
+                .toList();
     }
 
     private SettlementView toView(Settlement s) {
@@ -281,7 +289,7 @@ public class SettlementService {
         LoanSummary loan = loanId == null ? null : loanDirectory.findLoan(loanId).orElse(null);
         LoanDues dues = loanId == null ? null : loanDirectory.findDues(List.of(loanId)).get(loanId);
         return view(s, staffName(s.getProposedBy()), staffName(s.getApprovedBy()),
-                staffName(s.getRejectedBy()), c == null ? null : staffName(c.getAssignedOfficerId()),
+                staffName(s.getRejectedBy()), c == null ? null : staffName(owner(c, loan)),
                 loanId, loan, dues);
     }
 
@@ -291,13 +299,19 @@ public class SettlementService {
                                   Map<Long, LoanSummary> loans, Map<Long, LoanDues> dues) {
         CollectionCase c = cases.get(s.getCollectionCaseId());
         Long loanId = c == null ? null : c.getLoanId();
-        Long officer = c == null ? null : c.getAssignedOfficerId();
+        Long officer = c == null ? null : owner(c, loanId == null ? null : loans.get(loanId));
         return view(s,
                 s.getProposedBy() == null ? null : names.get(s.getProposedBy()),
                 s.getApprovedBy() == null ? null : names.get(s.getApprovedBy()),
                 s.getRejectedBy() == null ? null : names.get(s.getRejectedBy()),
                 officer == null ? null : names.get(officer),
                 loanId, loanId == null ? null : loans.get(loanId), loanId == null ? null : dues.get(loanId));
+    }
+
+    /** The case's owner in its loan's live stage (collection officer, or recovery officer from DPD 8). */
+    private static Long owner(CollectionCase c, LoanSummary loan) {
+        int dpd = loan == null || loan.dueDate() == null ? 0 : DPD.daysPastDue(loan.dueDate(), LocalDate.now(IST));
+        return c.ownerFor(com.navix.common.collections.CollectionStage.of(dpd));
     }
 
     private static SettlementView view(Settlement s, String proposedByName, String approvedByName,
@@ -339,7 +353,8 @@ public class SettlementService {
                 d == null ? null : d.penaltyPaise(),
                 d == null ? null : d.penaltyDays(),
                 d == null ? null : d.paidPaise(),
-                d == null ? null : d.grossDuePaise());
+                d == null ? null : d.grossDuePaise(),
+                com.navix.common.collections.CollectionStage.of(dpd));
     }
 
     private String staffName(Long staffId) {

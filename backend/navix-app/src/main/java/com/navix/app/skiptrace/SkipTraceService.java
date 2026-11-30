@@ -161,8 +161,8 @@ public class SkipTraceService {
     /** ADMIN bypasses every role check, as it does throughout the console. */
     private static void requireManagerOrAdmin() {
         String role = ActorContext.get().role();
-        if (!"ADMIN".equals(role) && !MANAGER_ROLE.equals(role)) {
-            throw new BusinessException("FORBIDDEN_ROLE", "This action requires one of: " + MANAGER_ROLE);
+        if (!"ADMIN".equals(role) && !MANAGER_ROLE.equals(role) && !"RECOVERY_HEAD".equals(role)) {
+            throw new BusinessException("FORBIDDEN_ROLE", "This action requires one of: " + MANAGER_ROLE + ", RECOVERY_HEAD");
         }
     }
 

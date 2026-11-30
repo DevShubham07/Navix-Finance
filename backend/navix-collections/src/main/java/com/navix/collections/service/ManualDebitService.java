@@ -26,9 +26,11 @@ import org.springframework.stereotype.Service;
 public class ManualDebitService {
 
     static final String FLAG = "digio-debit";
-    private static final Set<String> ALLOWED = Set.of("COLLECTION_HEAD", "COLLECTION_EXECUTIVE", "ADMIN");
+    private static final Set<String> ALLOWED = Set.of("COLLECTION_HEAD", "COLLECTION_EXECUTIVE",
+            "RECOVERY_HEAD", "RECOVERY_EXECUTIVE", "ADMIN");
     /** The cross-book refund register is not case-scoped, so an executive does not get it. */
-    private static final Set<String> REGISTER_ALLOWED = Set.of("COLLECTION_HEAD", "ADMIN");
+    private static final Set<String> REGISTER_ALLOWED = Set.of("COLLECTION_HEAD", "RECOVERY_HEAD", "ADMIN");
+    private static final String ALLOWED_MSG = "This action requires a Collection or Recovery role, or ADMIN";
 
     private final CollectionCaseRepository caseRepository;
     private final CollectionsService collectionsService;
@@ -75,7 +77,7 @@ public class ManualDebitService {
         CurrentActor actor = ActorContext.get();
         String role = actor == null ? null : actor.role();
         if (role == null || !REGISTER_ALLOWED.contains(role)) {
-            throw new BusinessException("FORBIDDEN_ROLE", "This action requires role COLLECTION_HEAD or ADMIN");
+            throw new BusinessException("FORBIDDEN_ROLE", "This action requires role COLLECTION_HEAD, RECOVERY_HEAD or ADMIN");
         }
         return debits.overpayments();
     }
@@ -95,6 +97,7 @@ public class ManualDebitService {
      */
     public DebitDirectory.DebitRecord cancel(Long loanId, Long debitId) {
         requireCaseAccess(loanId);
+        caseRepository.findByLoanId(loanId).ifPresent(c -> collectionsService.assertCaseActionable(c.getId()));
         CurrentActor actor = ActorContext.get();
         String label = actor == null ? "staff" : actor.name() + " (" + actor.role() + ", id " + actor.id() + ")";
         log.info("Debit cancel requested loanId={} debitId={} by={}", loanId, debitId, label);
@@ -116,7 +119,7 @@ public class ManualDebitService {
         CurrentActor actor = ActorContext.get();
         String role = actor == null ? null : actor.role();
         if (role == null || !ALLOWED.contains(role)) {
-            throw new BusinessException("FORBIDDEN_ROLE", "This action requires role COLLECTION_HEAD, COLLECTION_EXECUTIVE or ADMIN");
+            throw new BusinessException("FORBIDDEN_ROLE", ALLOWED_MSG);
         }
         return role;
     }
@@ -124,14 +127,14 @@ public class ManualDebitService {
     private DebitDirectory.Result attempt(CurrentActor actor, Long loanId, Long amountPaise) {
         String role = actor == null ? null : actor.role();
         if (role == null || !ALLOWED.contains(role)) {
-            throw new BusinessException("FORBIDDEN_ROLE", "This action requires role COLLECTION_HEAD, COLLECTION_EXECUTIVE or ADMIN");
+            throw new BusinessException("FORBIDDEN_ROLE", ALLOWED_MSG);
         }
         if (!featureFlags.isEnabled(FLAG, false)) {
             throw new BusinessException("DEBIT_DISABLED", "Debits are not enabled");
         }
         CollectionCase c = caseRepository.findByLoanId(loanId)
                 .orElseThrow(() -> new BusinessException("CASE_NOT_FOUND", "Open a collection case for this loan first"));
-        collectionsService.assertCaseAccessible(c.getId()); // CASE_NOT_ASSIGNED for an executive on someone else's case
+        collectionsService.assertCaseActionable(c.getId()); // CASE_NOT_ASSIGNED / RECOVERY_STAGE / COLLECTION_STAGE
 
         Long actorId;
         try {

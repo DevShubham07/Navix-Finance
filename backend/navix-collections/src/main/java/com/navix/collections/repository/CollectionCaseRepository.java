@@ -37,6 +37,21 @@ public interface CollectionCaseRepository extends JpaRepository<CollectionCase, 
     /** Cases on an officer's worklist (bigint staff id). */
     List<CollectionCase> findByAssignedOfficerId(Long assignedOfficerId);
 
+    /**
+     * {@code [loan id, days past due today (IST)]} for each of {@code loanIds} — what the stage of each
+     * case is read off ({@code CollectionStage}). Callers MUST short-circuit on an empty collection.
+     */
+    @org.springframework.data.jpa.repository.Query(nativeQuery = true, value =
+            "select l.id, greatest(0, cast((now() at time zone 'Asia/Kolkata') as date) - l.due_date)"
+            + " from loan l where l.id in (:loanIds) and l.due_date is not null")
+    List<Object[]> dpdByLoanId(@org.springframework.data.repository.query.Param("loanIds") Collection<Long> loanIds);
+
+    /** Cases on a recovery executive's worklist (bigint staff id). */
+    List<CollectionCase> findByRecoveryOfficerId(Long recoveryOfficerId);
+
     /** Cases on any of {@code officerIds}' worklists. Callers MUST short-circuit on an empty collection. */
     List<CollectionCase> findByAssignedOfficerIdIn(Collection<Long> officerIds);
+
+    /** Cases held as RECOVERY officer by any of {@code officerIds}. Callers MUST short-circuit on an empty collection. */
+    List<CollectionCase> findByRecoveryOfficerIdIn(Collection<Long> officerIds);
 }
