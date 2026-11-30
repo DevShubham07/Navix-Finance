@@ -51,7 +51,8 @@ public class SettlementLetterService {
         byte[] pdf = renderer.render(new SettlementLetterPdfRenderer.Terms(loan.getId(), applicationId, name,
                 loan.getPrincipal(), loan.getDisbursedOn(), loan.getDueDate(), approvedOn, totalDues,
                 settlement.amountPaise(), paid,
-                loan.getStatus() == LoanStatus.CLOSED ? loan.getClosedOn() : null));
+                loan.getStatus() == LoanStatus.CLOSED ? loan.getClosedOn() : null,
+                repaymentService.verifiedPaymentLines(loan.getId())));
         // Every generation is filed in the documents (the latest copy replaces the previous one).
         letterArchive.archive(applicationId, LoanLetterArchive.SETTLEMENT_LETTER,
                 SettlementLetterPdfRenderer.fileName(loan.getId()), pdf);

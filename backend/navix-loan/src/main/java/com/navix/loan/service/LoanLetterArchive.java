@@ -50,6 +50,14 @@ public class LoanLetterArchive {
             document.setS3ObjectKey(key);
             document.setData(null);
             documentRepository.save(document);
+            // A loan has one closure document: filing the NOC withdraws a Settlement Closure Letter and
+            // vice versa, so a loan re-classified after its letter was filed doesn't show both.
+            String superseded = NOC.equals(docType) ? SETTLEMENT_CLOSURE_LETTER
+                    : SETTLEMENT_CLOSURE_LETTER.equals(docType) ? NOC : null;
+            if (superseded != null) {
+                // ponytail: only the row goes; the S3 object stays (the storage port has no delete).
+                documentRepository.deleteByApplicationIdAndDocType(applicationId, superseded);
+            }
         } catch (RuntimeException e) {
             log.warn("Could not file {} for application {} in its documents: {}", docType, applicationId,
                     e.toString());

@@ -95,6 +95,11 @@ public class NotificationEventListener {
                 .actorId(e.actorId())
                 .actorRole(e.actorRole())
                 .put("retryLine", retryLine(e))
+                // LOAN_CLOSED copy: a settlement closure is not "fully repaid" and gets no NOC.
+                .put("closedHow", "SETTLED".equals(e.action())
+                        ? "closed under your full & final settlement" : "fully repaid and closed")
+                .put("closureDocument", "SETTLED".equals(e.action())
+                        ? "Settlement Closure Letter" : "No Objection Certificate (NOC)")
                 .build());
     }
 

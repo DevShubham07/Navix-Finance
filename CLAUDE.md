@@ -273,7 +273,11 @@ checks pass, retrying daily and recording `noc_hold_reason`; `noc_sent_at` is se
 UPDATE. The LOAN_CLOSED e-mail no longer attaches it. Loans closed before V106 have no `noc_due_on`
 and are never auto-sent. **Every generation is filed in the application's documents**
 (`LoanLetterArchive`, doc types `SETTLEMENT_LETTER` / `NOC` / `SETTLEMENT_CLOSURE_LETTER`, S3 +
-the newest row refreshed in place). Loans closed before V106: ADMIN → Settings → "Closure letters for
+the newest row refreshed in place; filing the NOC withdraws a `SETTLEMENT_CLOSURE_LETTER` row and vice
+versus — one closure document per loan). Both settlement letters list "Payments received" (date, mode,
+reference, amount — `RepaymentService.verifiedPaymentLines`); the NOC states the total only. The
+LOAN_CLOSED in-app/e-mail copy follows the action (`SETTLED` → Settlement Closure Letter, never "NOC");
+the SMS/WhatsApp wording is template-locked. Loans closed before V106: ADMIN → Settings → "Closure letters for
 past loans" files their NOC in batches (`/api/admin/loans/closure-letters[/backfill]`, sends nothing,
 skips loans with unreconciled payments).
 

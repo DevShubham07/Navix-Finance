@@ -11,6 +11,7 @@ import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
 import java.io.ByteArrayOutputStream;
 import java.time.LocalDate;
+import java.util.List;
 import org.springframework.stereotype.Component;
 
 /**
@@ -35,10 +36,12 @@ public class SettlementLetterPdfRenderer {
      *                       before any payment
      * @param paidPaise      VERIFIED payments to date (they count towards the settlement figure)
      * @param closedOn       the day the loan closed, or {@code null} while it is still open
+     * @param payments       the VERIFIED payments behind {@code paidPaise}, listed under "Payments received"
      */
     public record Terms(long loanId, Long applicationId, String borrowerName, long principalPaise,
                         LocalDate disbursedOn, LocalDate dueDate, LocalDate approvedOn,
-                        long totalDuesPaise, long settlementPaise, long paidPaise, LocalDate closedOn) {
+                        long totalDuesPaise, long settlementPaise, long paidPaise, LocalDate closedOn,
+                        List<LetterPayment> payments) {
 
         public long waiverPaise() {
             return Math.max(0L, totalDuesPaise - settlementPaise);
@@ -83,12 +86,20 @@ public class SettlementLetterPdfRenderer {
                 row(kv, "Status", "Settled — loan closed on " + date(t.closedOn()));
             }
             doc.add(kv);
+            LetterPdf.payments(doc, t.payments());
 
             LetterPdf.body(doc, "", 6);
-            LetterPdf.body(doc, "1. Payments already made on this loan count towards the settlement amount.", 2);
-            LetterPdf.body(doc, "2. The balance can be paid from the Repay page of your DhanBoost account.", 2);
-            LetterPdf.body(doc, "3. Once the settlement amount is received and reconciled, the loan account "
-                    + "will be closed and a Settlement Closure Letter will be issued to you.", 0);
+            if (t.closedOn() != null) {
+                // Already settled: the "how to pay the balance" steps no longer apply.
+                LetterPdf.body(doc, "The settlement amount has been received in full and the loan account was "
+                        + "closed on " + date(t.closedOn()) + ". No further amount is payable under this loan; "
+                        + "a Settlement Closure Letter has been issued to you.", 0);
+            } else {
+                LetterPdf.body(doc, "1. Payments already made on this loan count towards the settlement amount.", 2);
+                LetterPdf.body(doc, "2. The balance can be paid from the Repay page of your DhanBoost account.", 2);
+                LetterPdf.body(doc, "3. Once the settlement amount is received and reconciled, the loan account "
+                        + "will be closed and a Settlement Closure Letter will be issued to you.", 0);
+            }
 
             LetterPdf.signOff(doc);
             doc.close();

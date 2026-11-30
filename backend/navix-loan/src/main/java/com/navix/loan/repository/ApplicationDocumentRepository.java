@@ -19,6 +19,9 @@ public interface ApplicationDocumentRepository extends JpaRepository<Application
 
     boolean existsByApplicationIdAndDocTypeIn(Long applicationId, java.util.Collection<String> docTypes);
 
+    /** Withdraw every document of one type from an application (a superseded closure letter). */
+    long deleteByApplicationIdAndDocType(Long applicationId, String docType);
+
     /**
      * Every document across a customer's applications (item 4: documents survive a reborrow), newest
      * application first — the caller groups by {@code applicationId} in that order.

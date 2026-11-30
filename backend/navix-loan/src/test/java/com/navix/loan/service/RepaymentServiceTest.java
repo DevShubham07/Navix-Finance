@@ -65,6 +65,35 @@ class RepaymentServiceTest {
                 applicationFlowService, settlementDirectory, event -> {}, dsaCommissionService, storage);
     }
 
+    @Test
+    void letterPaymentLinesListVerifiedPaymentsOldestFirst() {
+        Payment late = payment(2L, 300_000L, PaymentStatus.VERIFIED, PaymentMethod.BANK_TRANSFER, "627222303470",
+                LocalDate.of(2026, 9, 29));
+        Payment early = payment(1L, 100_000L, PaymentStatus.VERIFIED, PaymentMethod.UPI, null,
+                LocalDate.of(2026, 9, 20));
+        Payment rejected = payment(3L, 999_000L, PaymentStatus.REJECTED, PaymentMethod.UPI, "x",
+                LocalDate.of(2026, 9, 10));
+        when(paymentRepository.findByLoanId(13L)).thenReturn(List.of(late, rejected, early));
+
+        assertThat(repaymentService.verifiedPaymentLines(13L)).containsExactly(
+                new com.navix.loan.pdf.LetterPayment(LocalDate.of(2026, 9, 20), "UPI", null, 100_000L),
+                new com.navix.loan.pdf.LetterPayment(LocalDate.of(2026, 9, 29), "Bank transfer", "627222303470",
+                        300_000L));
+    }
+
+    private static Payment payment(long id, long amount, PaymentStatus status, PaymentMethod method, String ref,
+                                   LocalDate paidOn) {
+        Payment p = new Payment();
+        p.setId(id);
+        p.setLoanId(13L);
+        p.setAmount(amount);
+        p.setStatus(status);
+        p.setMethod(method);
+        p.setTxnRef(ref);
+        p.setPaidOn(paidOn);
+        return p;
+    }
+
     /**
      * A loan due TODAY, disbursed 27 days ago — 1,000,000 principal + 1%/day × 27 = 1,270,000.
      *

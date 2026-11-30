@@ -422,6 +422,31 @@ public class RepaymentService {
         return settlementDirectory.approvedSettlement(loanId);
     }
 
+    /** The loan's VERIFIED payments, oldest first, as the borrower letters list them. */
+    @Transactional(readOnly = true)
+    public List<com.navix.loan.pdf.LetterPayment> verifiedPaymentLines(Long loanId) {
+        return paymentRepository.findByLoanId(loanId).stream()
+                .filter(p -> p.getStatus() == PaymentStatus.VERIFIED)
+                .sorted(java.util.Comparator.comparing(Payment::getPaidOn,
+                                java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder()))
+                        .thenComparing(Payment::getId, java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())))
+                .map(p -> new com.navix.loan.pdf.LetterPayment(p.getPaidOn(), modeLabel(p.getMethod()),
+                        p.getTxnRef(), p.getAmount() == null ? 0L : p.getAmount()))
+                .toList();
+    }
+
+    private static String modeLabel(com.navix.loan.domain.PaymentMethod method) {
+        if (method == null) {
+            return null;
+        }
+        return switch (method) {
+            case UPI -> "UPI";
+            case BANK_TRANSFER -> "Bank transfer";
+            case NACH -> "NACH auto-debit";
+            case PAYU -> "Online (PayU)";
+        };
+    }
+
     /**
      * Recompute the cached balance and close the loan at zero.
      *
