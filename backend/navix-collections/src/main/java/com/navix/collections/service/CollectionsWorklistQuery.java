@@ -49,20 +49,24 @@ public class CollectionsWorklistQuery {
      * @param asOf horizon anchor for the collectible set
      * @param today the day DPD is measured against (IST)
      * @param stage {@code COLLECTION} / {@code RECOVERY} to narrow to one {@code CollectionStage}, null for both
+     * @param team the viewer's desk team ({@code COLLECTION} / {@code RECOVERY}), whose officer slot is the
+     *     row's officer and the executive scope column; null (ADMIN, other roles) = the stage owner
      */
     public record WorklistFilter(
             String needle, LocalDate from, LocalDate to, String bucket,
-            boolean scoped, Long officerId, LocalDate asOf, LocalDate today, String stage) {
+            boolean scoped, Long officerId, LocalDate asOf, LocalDate today, String stage, String team) {
+
+        public WorklistFilter(String needle, LocalDate from, LocalDate to, String bucket,
+                              boolean scoped, Long officerId, LocalDate asOf, LocalDate today, String stage) {
+            this(needle, from, to, bucket, scoped, officerId, asOf, today, stage, null);
+        }
 
         /** Both stages — the shape every caller had before the Recovery desk existed. */
         public WorklistFilter(String needle, LocalDate from, LocalDate to, String bucket,
                               boolean scoped, Long officerId, LocalDate asOf, LocalDate today) {
-            this(needle, from, to, bucket, scoped, officerId, asOf, today, null);
+            this(needle, from, to, bucket, scoped, officerId, asOf, today, null, null);
         }
     }
-
-    /** {@code CollectionStage.RECOVERY_START_DPD}, inlined as a literal (it is a constant, never input). */
-    private static final String RECOVERY_START = String.valueOf(com.navix.common.collections.CollectionStage.RECOVERY_START_DPD);
 
     private static final String WORKLIST_CTE = """
             with wl as (
@@ -78,7 +82,7 @@ public class CollectionsWorklistQuery {
                          else 'T90_PLUS'
                        end as bucket,
                        p.full_name, p.pan, p.mobile, p.employer, p.monthly_salary_paise as salary,
-                       case when coalesce(cast(:today as date) - l.due_date, 0) >= {RECOVERY_START}
+                       case when cc0.sent_to_recovery_at is not null
                             then 'RECOVERY' else 'COLLECTION' end as stage,
                        cc.owner_id as officer_id, su.name as officer_name
                 from loan l
@@ -86,15 +90,20 @@ public class CollectionsWorklistQuery {
                            from loan_application a where a.loan_id is not null
                            order by a.loan_id, a.id) la on la.loan_id = l.id
                 left join customer_profile p on p.application_id = la.app_id
-                left join (select distinct on (c.loan_id) c.loan_id, c.assigned_officer_id, c.recovery_officer_id
+                left join (select distinct on (c.loan_id) c.loan_id, c.assigned_officer_id, c.recovery_officer_id,
+                                  c.sent_to_recovery_at
                            from collection_case c order by c.loan_id, c.created_at, c.id) cc0 on cc0.loan_id = l.id
-                cross join lateral (select case when coalesce(cast(:today as date) - l.due_date, 0) >= {RECOVERY_START}
-                                                then cc0.recovery_officer_id else cc0.assigned_officer_id end as owner_id) cc
+                cross join lateral (select case
+                                when cast(:team as varchar) = 'RECOVERY' then cc0.recovery_officer_id
+                                when cast(:team as varchar) = 'COLLECTION' then cc0.assigned_officer_id
+                                when cc0.sent_to_recovery_at is not null and cc0.recovery_officer_id is not null
+                                     then cc0.recovery_officer_id
+                                else cc0.assigned_officer_id end as owner_id) cc
                 left join staff_user su on su.id = cc.owner_id
                 where l.status in ('ACTIVE', 'OVERDUE', 'IN_COLLECTIONS')
                   and l.due_date <= cast(:horizon as date)
             )
-            """.replace("{RECOVERY_START}", RECOVERY_START);
+            """;
 
     /**
      * Sortable columns, each a fixed SQL expression — the request only picks a key. {@code bucketLabel}
@@ -218,6 +227,7 @@ public class CollectionsWorklistQuery {
     /** Never empty: the scope clause (or a constant true) is always first. */
     private static List<String> baseClauses(WorklistFilter f, boolean applyViewClauses, MapSqlParameterSource p) {
         p.addValue("today", java.sql.Date.valueOf(f.today()));
+        p.addValue("team", f.team(), java.sql.Types.VARCHAR);
         p.addValue("horizon", java.sql.Date.valueOf(f.asOf().plusDays(com.navix.common.loan.LoanDirectory.PRE_DUE_WINDOW_DAYS)));
         List<String> clauses = new ArrayList<>();
 
@@ -233,7 +243,7 @@ public class CollectionsWorklistQuery {
         } else {
             clauses.add("true");
         }
-        // The stage is part of the SCOPE (a recovery role never sees a pre-DPD-8 loan), so the bucket
+        // The stage is part of the SCOPE (a recovery role never sees a case not sent to Recovery), so the bucket
         // cards honour it too.
         if (f.stage() != null) {
             p.addValue("stage", f.stage());

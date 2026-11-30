@@ -163,7 +163,7 @@ function RoleQueues({ role, realRole, meId }: { role: StaffRole; realRole: Staff
   // Executive gets their own tabbed repayment book instead (see CollectionExecutiveDesk).
   const showBothRepaymentPanels = role === "ACCOUNTANT";
   const showAwaitingRepayment = showBothRepaymentPanels || role === "COLLECTION_HEAD";
-  // The Recovery desk mirrors the Collection desk; its lists are pinned server-side to DPD 8+.
+  // The Recovery desk mirrors the Collection desk; its lists are pinned server-side to cases sent to Recovery.
   // Payment releases are the Collection Head's (Admin's on recovery loans, from the Settlements page);
   // the external recovery agency never approves money.
   const head = role === "COLLECTION_HEAD";

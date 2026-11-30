@@ -22,7 +22,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, UserPlus } from "lucide-react";
 import { Dialog, DialogFooter, DialogHeader, DialogTitle, ErrorState, Select, toast } from "@/components/ui";
 import { collectionsApi } from "@/lib/api/applications";
-import { canActOnStage, stageLockReason, type CollectionStage } from "@/lib/collections/stage";
+import { assignTeam, canActOnStage, stageLockReason, type CollectionStage } from "@/lib/collections/stage";
 import { errMessage, useStaffMe, useCan } from "@/components/staff/pipeline/hooks";
 import { DEFAULT_BULK_CONCURRENCY, runWithConcurrency } from "@/lib/staff/queue-bulk";
 import {
@@ -133,7 +133,7 @@ export function WorklistAssignActions({
         title={
           assignedOfficerName
             ? `Assigned to ${assignedOfficerName} — reassign`
-            : `Assign a ${execNoun(stage)}`
+            : `Assign a ${execNoun(assignTeam(role, stage))}`
         }
       >
         <UserPlus size={14} /> {assignedOfficerName ? "Reassign" : "Assign"}
@@ -181,9 +181,11 @@ function AssignDialog({
   onClose: () => void;
 }) {
   const [officerId, setOfficerId] = React.useState("");
+  // The team whose slot this assign writes: the Head's own team, Admin the case's stage.
+  const team = assignTeam(useStaffMe().data?.role, stage);
 
-  const officersQ = useCollectionOfficers(true, stage);
-  const noun = execNoun(stage);
+  const officersQ = useCollectionOfficers(true, team);
+  const noun = execNoun(team);
   const self = useSelfOption();
   const officers = (officersQ.data ?? []).filter((s) => String(s.id) !== self?.id);
 
@@ -193,13 +195,13 @@ function AssignDialog({
     <Dialog open onClose={onClose} className="max-w-md" aria-label={`Assign a ${noun}`}>
       <DialogHeader>
         <DialogTitle>
-          Assign {stage === "RECOVERY" ? "recovery" : "collections"} · Loan #{loanId}
+          Assign {team === "RECOVERY" ? "recovery" : "collections"} · Loan #{loanId}
         </DialogTitle>
         <p className="text-sm text-muted">
           {assignedOfficerName
             ? `Currently with ${assignedOfficerName}.`
             : `Only ACTIVE ${noun}s can be assigned.`}
-          {stage === "RECOVERY" && " This loan is more than 7 days past due, so it is a Recovery case."}
+          {stage === "RECOVERY" && " This case has been sent to Recovery."}
         </p>
       </DialogHeader>
 
@@ -216,7 +218,7 @@ function AssignDialog({
         <p className="text-sm text-muted">No active {noun}s.</p>
       ) : (
         <Select
-          label={stage === "RECOVERY" ? "Recovery executive" : "Collections executive"}
+          label={team === "RECOVERY" ? "Recovery executive" : "Collections executive"}
           value={officerId}
           onChange={(e) => setOfficerId(e.target.value)}
         >
@@ -275,8 +277,9 @@ export function InlineOfficerSelect({
   const can = useCan();
   const roleCanManage = role != null && can("collections:manage");
   const canManage = roleCanManage && canActOnStage(role, stage);
+  const team = assignTeam(role, stage);
 
-  const officersQ = useCollectionOfficers(canManage, stage);
+  const officersQ = useCollectionOfficers(canManage, team);
   const assign = useAssignOfficer(loanId);
 
   const current = officerId != null ? String(officerId) : "";
@@ -325,7 +328,7 @@ export function InlineOfficerSelect({
     );
   }
   if (!officersQ.isLoading && options.length === 0) {
-    return <span title={`No active ${execNoun(stage)}s`}>{readOnlyName}</span>;
+    return <span title={`No active ${execNoun(team)}s`}>{readOnlyName}</span>;
   }
 
   const selectedLabel = options.find((o) => o.value === value)?.label;
@@ -346,7 +349,7 @@ export function InlineOfficerSelect({
     <div className="relative w-[11.5rem]">
       <div className="flex items-center gap-1">
         <Select
-          aria-label={`${stage === "RECOVERY" ? "Recovery" : "Collections"} executive for loan #${loanId}`}
+          aria-label={`${team === "RECOVERY" ? "Recovery" : "Collections"} executive for loan #${loanId}`}
           title={selectedLabel ?? undefined}
           className="!mb-0 w-40"
           value={value}
@@ -432,7 +435,7 @@ export function BulkAssignOfficerDialog({
     }
   }, [open]);
 
-  const officersQ = useCollectionOfficers(open && canManage, stage);
+  const officersQ = useCollectionOfficers(open && canManage, assignTeam(role, stage));
   const self = useSelfOption();
   const officers = (officersQ.data ?? []).filter((s) => String(s.id) !== self?.id);
 
@@ -484,7 +487,7 @@ export function BulkAssignOfficerDialog({
         </DialogTitle>
         <p className="text-sm text-muted">
           Each selected loan is assigned to this executive, up to {DEFAULT_BULK_CONCURRENCY} at a time.
-          Only ACTIVE {execNoun(stage)}s can be assigned.
+          Only ACTIVE {execNoun(assignTeam(role, stage))}s can be assigned.
         </p>
       </DialogHeader>
 
@@ -528,10 +531,10 @@ export function BulkAssignOfficerDialog({
               className="py-4"
             />
           ) : officers.length === 0 && !self ? (
-            <p className="text-sm text-muted">No active {execNoun(stage)}s.</p>
+            <p className="text-sm text-muted">No active {execNoun(assignTeam(role, stage))}s.</p>
           ) : (
             <Select
-              label={stage === "RECOVERY" ? "Recovery executive" : "Collections executive"}
+              label={assignTeam(role, stage) === "RECOVERY" ? "Recovery executive" : "Collections executive"}
               value={officerId}
               onChange={(e) => setOfficerId(e.target.value)}
             >

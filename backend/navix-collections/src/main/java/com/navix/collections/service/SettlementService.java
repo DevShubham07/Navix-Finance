@@ -48,7 +48,7 @@ import java.util.UUID;
 public class SettlementService {
 
     // Proposers: either team's executives or heads; approvers: the two heads. Which team may act on a
-    // given settlement is the loan's live CollectionStage (Collection up to DPD 7, Recovery from DPD 8).
+    // given settlement is its case's CollectionStage (Recovery once the Collection Head sent it there).
     private static final String[] DESK_ROLES = {"COLLECTION_EXECUTIVE", "COLLECTION_HEAD",
             "RECOVERY_EXECUTIVE", "RECOVERY_HEAD"};
     // Who decides money: the Collection Head (collection-stage loans) and ADMIN (always passes
@@ -296,8 +296,8 @@ public class SettlementService {
         LoanSummary loan = loanId == null ? null : loanDirectory.findLoan(loanId).orElse(null);
         LoanDues dues = loanId == null ? null : loanDirectory.findDues(List.of(loanId)).get(loanId);
         return view(s, staffName(s.getProposedBy()), staffName(s.getApprovedBy()),
-                staffName(s.getRejectedBy()), c == null ? null : staffName(owner(c, loan)),
-                loanId, loan, dues);
+                staffName(s.getRejectedBy()), c == null ? null : staffName(c.stageOwner()),
+                loanId, loan, dues, stageOf(c));
     }
 
     /** Batched variant of {@link #toView(Settlement)} for {@link #listAll()} — reads pre-resolved
@@ -306,28 +306,29 @@ public class SettlementService {
                                   Map<Long, LoanSummary> loans, Map<Long, LoanDues> dues) {
         CollectionCase c = cases.get(s.getCollectionCaseId());
         Long loanId = c == null ? null : c.getLoanId();
-        Long officer = c == null ? null : owner(c, loanId == null ? null : loans.get(loanId));
+        Long officer = c == null ? null : c.stageOwner();
         return view(s,
                 s.getProposedBy() == null ? null : names.get(s.getProposedBy()),
                 s.getApprovedBy() == null ? null : names.get(s.getApprovedBy()),
                 s.getRejectedBy() == null ? null : names.get(s.getRejectedBy()),
                 officer == null ? null : names.get(officer),
-                loanId, loanId == null ? null : loans.get(loanId), loanId == null ? null : dues.get(loanId));
+                loanId, loanId == null ? null : loans.get(loanId), loanId == null ? null : dues.get(loanId),
+                stageOf(c));
     }
 
     private static boolean isLive(String loanStatus) {
         return loanStatus != null && java.util.Set.of("ACTIVE", "OVERDUE", "IN_COLLECTIONS").contains(loanStatus);
     }
 
-    /** The case's owner in its loan's live stage (collection officer, or recovery officer from DPD 8). */
-    private static Long owner(CollectionCase c, LoanSummary loan) {
-        int dpd = loan == null || loan.dueDate() == null ? 0 : DPD.daysPastDue(loan.dueDate(), LocalDate.now(IST));
-        return c.ownerFor(com.navix.common.collections.CollectionStage.of(dpd));
+    /** The case's stage (Recovery once the Collection Head sent it there); no case = Collection. */
+    private static com.navix.common.collections.CollectionStage stageOf(CollectionCase c) {
+        return c == null ? com.navix.common.collections.CollectionStage.COLLECTION : c.stage();
     }
 
     private static SettlementView view(Settlement s, String proposedByName, String approvedByName,
                                        String rejectedByName, String officerName, Long loanId,
-                                       LoanSummary loan, LoanDues d) {
+                                       LoanSummary loan, LoanDues d,
+                                       com.navix.common.collections.CollectionStage stage) {
         SettlementStatus status = s.getStatus() != null ? s.getStatus() : SettlementStatus.PROPOSED;
         int dpd = loan == null || loan.dueDate() == null ? 0
                 : DPD.daysPastDue(loan.dueDate(), LocalDate.now(IST));
@@ -365,7 +366,7 @@ public class SettlementService {
                 d == null ? null : d.penaltyDays(),
                 d == null ? null : d.paidPaise(),
                 d == null ? null : d.grossDuePaise(),
-                com.navix.common.collections.CollectionStage.of(dpd));
+                stage);
     }
 
     private String staffName(Long staffId) {

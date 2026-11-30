@@ -267,7 +267,7 @@ function HeadActions({ payment, onDone }: { payment: CollectionPaymentView; onDo
     },
   });
 
-  // A Collection-stage payment is the Collection Head's to release; a Recovery-stage one (DPD 8+) is
+  // A Collection-stage payment is the Collection Head's to release; a Recovery-stage one (sent to Recovery) is
   // Admin's — the recovery agency is external. Anyone else reads it; the server refuses the decision.
   if (!canApproveStage(role, payment.stage)) {
     return (

@@ -1,39 +1,52 @@
 import { describe, expect, it } from "vitest";
-import { RECOVERY_START_DPD, approverOf, canActOnStage, canApproveStage, isRecoveryRole, stageOf, teamOf } from "./stage";
-import { COLLECTION_BUCKETS } from "@/lib/collection-buckets";
+import {
+  RECOVERY_START_DPD,
+  approverOf,
+  assignTeam,
+  canActOnStage,
+  canApproveStage,
+  canHandOver,
+  eligibleForRecovery,
+  isRecoveryRole,
+  teamOf,
+} from "./stage";
 
-describe("Collection vs Recovery stage", () => {
-  it("Recovery starts once a loan is MORE than 7 days past due", () => {
+describe("Collection → Recovery handover", () => {
+  it("a loan may be SENT to Recovery once it is more than 7 days past due — never automatically", () => {
     expect(RECOVERY_START_DPD).toBe(8);
-    expect(stageOf(0)).toBe("COLLECTION");
-    expect(stageOf(7)).toBe("COLLECTION");
-    expect(stageOf(8)).toBe("RECOVERY");
-    expect(stageOf(120)).toBe("RECOVERY");
-    expect(stageOf(null)).toBe("COLLECTION");
+    expect(eligibleForRecovery(0)).toBe(false);
+    expect(eligibleForRecovery(7)).toBe(false);
+    expect(eligibleForRecovery(8)).toBe(true);
+    expect(eligibleForRecovery(null)).toBe(false);
   });
 
-  it("the boundary lines up with the DPD buckets: Upcoming + 1–7 collection, 8–30 onwards recovery", () => {
-    expect(COLLECTION_BUCKETS.map((b) => [b.bucket, stageOf(b.minDpd)])).toEqual([
-      ["UPCOMING", "COLLECTION"],
-      ["T0_T7", "COLLECTION"],
-      ["T8_T30", "RECOVERY"],
-      ["T30_T60", "RECOVERY"],
-      ["T60_T90", "RECOVERY"],
-      ["T90_PLUS", "RECOVERY"],
-    ]);
+  it("only the Collection Head and Admin hand cases over", () => {
+    expect(canHandOver("COLLECTION_HEAD")).toBe(true);
+    expect(canHandOver("ADMIN")).toBe(true);
+    for (const r of ["COLLECTION_EXECUTIVE", "RECOVERY_HEAD", "RECOVERY_EXECUTIVE", "ACCOUNTANT"] as const) {
+      expect(canHandOver(r)).toBe(false);
+    }
   });
 
-  it("each desk acts only on its own stage; ADMIN and non-desk roles are not decided here", () => {
+  it("collections works both stages; the agency only Recovery", () => {
     expect(teamOf("COLLECTION_EXECUTIVE")).toBe("COLLECTION");
     expect(teamOf("RECOVERY_HEAD")).toBe("RECOVERY");
     expect(isRecoveryRole("RECOVERY_EXECUTIVE")).toBe(true);
-    expect(canActOnStage("COLLECTION_HEAD", "RECOVERY")).toBe(false);
+    expect(canActOnStage("COLLECTION_HEAD", "RECOVERY")).toBe(true);
+    expect(canActOnStage("COLLECTION_EXECUTIVE", "RECOVERY")).toBe(true);
     expect(canActOnStage("COLLECTION_HEAD", "COLLECTION")).toBe(true);
     expect(canActOnStage("RECOVERY_EXECUTIVE", "COLLECTION")).toBe(false);
+    expect(canActOnStage("RECOVERY_HEAD", undefined)).toBe(false);
     expect(canActOnStage("RECOVERY_EXECUTIVE", "RECOVERY")).toBe(true);
     expect(canActOnStage("ADMIN", "RECOVERY")).toBe(true);
     expect(canActOnStage("ACCOUNTANT", "RECOVERY")).toBe(true);
-    expect(canActOnStage("COLLECTION_HEAD", undefined)).toBe(true);
+  });
+
+  it("each Head assigns its own team's executives; Admin follows the case's stage", () => {
+    expect(assignTeam("COLLECTION_HEAD", "RECOVERY")).toBe("COLLECTION");
+    expect(assignTeam("RECOVERY_HEAD", "RECOVERY")).toBe("RECOVERY");
+    expect(assignTeam("ADMIN", "RECOVERY")).toBe("RECOVERY");
+    expect(assignTeam("ADMIN", undefined)).toBe("COLLECTION");
   });
 });
 

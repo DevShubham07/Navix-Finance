@@ -5,28 +5,29 @@ import com.navix.common.exception.BusinessException;
 import java.util.Set;
 
 /**
- * Which team works an overdue loan, decided LIVE from its days past due — never stored, exactly like
- * the DPD bucket it is read off.
+ * Which team works an overdue loan's case.
  *
  * <ul>
- *   <li>{@link #COLLECTION} — not yet due, or DPD 1..7: the Collection Head / Collection Executive.</li>
- *   <li>{@link #RECOVERY} — DPD {@value #RECOVERY_START_DPD} and beyond, i.e. <b>more than 7 days past
- *       due</b>: the Recovery Head / Recovery Executive.</li>
+ *   <li>{@link #COLLECTION} — every case, until the Collection Head sends it to Recovery: the
+ *       Collection Head / Collection Executive.</li>
+ *   <li>{@link #RECOVERY} — a case the Collection Head (or ADMIN) has SENT to Recovery
+ *       ({@code collection_case.sent_to_recovery_at}, V111): the external recovery agency (Recovery Head /
+ *       Recovery Executive) works it, and the collections team keeps working it too.</li>
  * </ul>
  *
- * <p>The handoff is one-way in practice (DPD only grows until the loan closes). When a loan crosses
- * the line its case leaves the collection executive's desk and lands, unallocated, in the Recovery
- * Head's queue; collections keeps READ access to it (the history is theirs) but can no longer act.
- * ADMIN acts on either stage.
+ * <p>The stage is STORED on the case, never inferred from DPD: nothing moves to Recovery by itself.
+ * Days past due only sets the floor for sending — a loan more than 7 days past due
+ * ({@value #RECOVERY_START_DPD}+). The Collection Head (or ADMIN) may recall a case to Collections.
  *
- * <p>This is the single source of the threshold. The worklist SQL and the frontend
- * ({@code lib/collections/stage.ts}) mirror {@link #RECOVERY_START_DPD}; change them together.
+ * <p>Who may act: ADMIN and the collections team on either stage; the recovery agency on Recovery
+ * cases only (its reach is the recovery book). Money decisions on a Recovery case are ADMIN's
+ * ({@code RECOVERY_ADMIN_APPROVAL}). The frontend mirror is {@code lib/collections/stage.ts}.
  */
 public enum CollectionStage {
     COLLECTION,
     RECOVERY;
 
-    /** First day past due that belongs to Recovery: a loan more than 7 days past due. */
+    /** First day past due on which a case may be SENT to Recovery: a loan more than 7 days past due. */
     public static final int RECOVERY_START_DPD = 8;
 
     public static final String COLLECTION_HEAD = "COLLECTION_HEAD";
@@ -53,9 +54,14 @@ public enum CollectionStage {
         return RECOVERY_HEAD.equals(role) || RECOVERY_EXECUTIVE.equals(role);
     }
 
-    /** The stage a loan this many days past due is in. */
-    public static CollectionStage of(int dpd) {
-        return dpd >= RECOVERY_START_DPD ? RECOVERY : COLLECTION;
+    /** The stage of a case: RECOVERY once it has been sent there. */
+    public static CollectionStage of(boolean sentToRecovery) {
+        return sentToRecovery ? RECOVERY : COLLECTION;
+    }
+
+    /** Whether a loan this many days past due may be sent to Recovery (more than 7 days past due). */
+    public static boolean eligibleForRecovery(int dpd) {
+        return dpd >= RECOVERY_START_DPD;
     }
 
     /** The team a desk role belongs to, or null for every other role (ADMIN included). */
@@ -79,28 +85,21 @@ public enum CollectionStage {
     }
 
     /**
-     * True when {@code role} may ACT on a loan in this stage: ADMIN always, a desk role only on its own
-     * team's stage. Every other role is not a desk role and is decided by its own guard.
+     * True when {@code role} may ACT on a case in this stage: ADMIN and the collections team on either
+     * stage (collections keeps working a case after the handover), the recovery agency on RECOVERY only.
+     * Every other role is not a desk role and is decided by its own guard.
      */
     public boolean actionableBy(String role) {
-        if ("ADMIN".equals(role)) return true;
-        CollectionStage team = teamOf(role);
-        return team == null || team == this;
+        return teamOf(role) != RECOVERY || this == RECOVERY;
     }
 
     /**
-     * Throws when a desk role acts on the other team's stage. {@code RECOVERY_STAGE}: a collections
-     * role on a loan more than 7 days past due. {@code COLLECTION_STAGE}: a recovery role on a loan
-     * that has not reached DPD 8 yet. A no-op for ADMIN and for non-desk roles.
+     * Throws {@code COLLECTION_STAGE} when a recovery role acts on a case that has not been sent to
+     * Recovery. A no-op for ADMIN, the collections team and non-desk roles.
      */
-    public static void requireActionable(String role, int dpd) {
-        CollectionStage stage = of(dpd);
+    public static void requireActionable(String role, CollectionStage stage) {
         if (stage.actionableBy(role)) return;
-        if (stage == RECOVERY) {
-            throw new BusinessException("RECOVERY_STAGE", "This loan is " + dpd
-                    + " days past due — more than 7 days, so it is handled by the Recovery team");
-        }
-        throw new BusinessException("COLLECTION_STAGE", "This loan is " + dpd
-                + " days past due — Recovery takes over only once a loan is more than 7 days past due (DPD 8+)");
+        throw new BusinessException("COLLECTION_STAGE",
+                "This case has not been sent to Recovery — the Collection Head hands cases over");
     }
 }

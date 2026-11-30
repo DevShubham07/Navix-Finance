@@ -71,8 +71,8 @@ public class CollectionsService {
     /** Outcome value that signals the borrower paid and therefore requires proof. */
     private static final String PAID_OUTCOME = "PAID";
 
-    // Who may assign / own a case depends on the loan's live stage (CollectionStage): the Collection
-    // Head/Executive up to DPD 7, the Recovery Head/Executive from DPD 8. ADMIN works either.
+    // A case is in Recovery only once the Collection Head (or ADMIN) has SENT it there (V111,
+    // CollectionStage). Both teams then work it, each through its own officer slot; ADMIN works either.
 
     /** Loan statuses that mean the loan is settled — its case drops off the collections worklist. */
     private static final Set<String> TERMINAL_LOAN_STATUSES = Set.of("CLOSED", "REPAID", "WRITTEN_OFF");
@@ -86,6 +86,15 @@ public class CollectionsService {
     private final com.navix.common.loan.CustomerTrustDirectory customerTrustDirectory;
     private final ApplicationEventPublisher eventPublisher;
     private final CollectionsWorklistQuery worklistQuery;
+
+    /** The send/recall trail (V111). Field-injected so the hand-built unit fixtures stay unchanged. */
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.navix.collections.repository.CollectionStageEventRepository stageEvents;
+
+    /** For unit tests that build the service by hand. */
+    void setStageEvents(com.navix.collections.repository.CollectionStageEventRepository stageEvents) {
+        this.stageEvents = stageEvents;
+    }
 
     /**
      * Open (or fetch) the single collection case for a real loan, and move that
@@ -101,8 +110,10 @@ public class CollectionsService {
         requireCollectionsDesk();
         LoanSummary loan = loanDirectory.findLoan(loanId)
                 .orElseThrow(() -> new ResourceNotFoundException("Loan", String.valueOf(loanId)));
-        CollectionStage.requireActionable(ActorContext.get().role(), dpd(loan));
         Optional<CollectionCase> existing = caseRepository.findByLoanId(loanId);
+        // The agency opens nothing: a loan it can reach already has a case that was sent to Recovery.
+        CollectionStage.requireActionable(ActorContext.get().role(),
+                existing.map(CollectionCase::stage).orElse(CollectionStage.COLLECTION));
         existing.ifPresent(this::requireCaseOwnership);
         if (existing.isEmpty()) {
             // Starting a case on a loan nobody holds is the Head's call (an executive only works cases
@@ -433,8 +444,10 @@ public class CollectionsService {
         LocalDate today = LocalDate.now(IST);
         boolean scoped = CollectionStage.EXECUTIVE_ROLES.contains(ActorContext.get().effectiveRole());
         CollectionStage only = stageFilter(stage);
+        CollectionStage team = viewerTeam();
         return new CollectionsWorklistQuery.WorklistFilter(q, from, to, bucket, scoped, scopeOfficerId(),
-                asOf != null ? asOf : today, today, only == null ? null : only.name());
+                asOf != null ? asOf : today, today, only == null ? null : only.name(),
+                team == null ? null : team.name());
     }
 
     /**
@@ -545,16 +558,17 @@ public class CollectionsService {
                 loans.stream().map(LoanSummary::customerId).filter(Objects::nonNull).distinct().toList());
 
         Long me = scopeOfficer;
+        CollectionStage team = viewerTeam();
         return loans.stream().filter(loan -> {
             if (me == null) return true;
             CollectionCase c = caseByLoanId.get(loan.loanId());
-            return c != null && me.equals(c.ownerFor(CollectionStage.of(dpd(loan))));
+            return c != null && me.equals(c.ownerFor(team));
         }).map(loan -> {
             CollectionCase c = caseByLoanId.get(loan.loanId());
             HandledBy handled = handledBy.getOrDefault(loan.loanId(), HandledBy.NONE);
             int dpd = dpd(loan);
-            CollectionStage stage = CollectionStage.of(dpd);
-            Long owner = c == null ? null : c.ownerFor(stage);
+            CollectionStage stage = c == null ? CollectionStage.COLLECTION : c.stage();
+            Long owner = c == null ? null : ownerForViewer(c);
             return new WorklistRow(
                     loan.loanId(), dpd, dpdCalculator.bucket(dpd), loan.preDue(),
                     c == null ? null : c.getId(),
@@ -564,7 +578,9 @@ public class CollectionsService {
                     handled.creditDecidedByName(), handled.disbursedByName(),
                     loan, trustByCustomer.get(loan.customerId()),
                     stage,
-                    c == null || c.getAssignedOfficerId() == null ? null : officerNames.get(c.getAssignedOfficerId()));
+                    c == null || c.getAssignedOfficerId() == null ? null : officerNames.get(c.getAssignedOfficerId()),
+                    c == null || c.getRecoveryOfficerId() == null ? null : officerNames.get(c.getRecoveryOfficerId()),
+                    c == null ? null : c.getSentToRecoveryAt());
         }).toList();
     }
 
@@ -666,13 +682,19 @@ public class CollectionsService {
     }
 
     /**
-     * Assign a collections officer to a case. Assigning is a **collections-management** action:
-     * only a {@code COLLECTION_HEAD} (or ADMIN) may do it — a Collection Executive can log
-     * interactions and propose settlements, but not assign cases. The officer being assigned must
-     * itself be an ACTIVE {@code COLLECTION_EXECUTIVE} (activation gating).
+     * Assign an officer to a case. Each team has its own slot on the case and its own Head:
+     * <ul>
+     *   <li>the Collection Head assigns the COLLECTION officer (an ACTIVE Collection Executive) — on
+     *       either stage, since collections keeps working a case after sending it to Recovery;</li>
+     *   <li>the Recovery Head assigns the RECOVERY officer (an ACTIVE Recovery Executive) — only on a case
+     *       that has been sent to Recovery;</li>
+     *   <li>ADMIN assigns either slot; the officer's own role says which.</li>
+     * </ul>
+     * A Head may also take the case themselves (their own team's slot).
      *
-     * @throws BusinessException {@code FORBIDDEN_ROLE} if the actor is not a Collection Head/ADMIN
+     * @throws BusinessException {@code FORBIDDEN_ROLE} if the actor is not a Head/ADMIN
      * @throws BusinessException {@code INVALID_OFFICER} if the officer is not an active executive
+     * @throws BusinessException {@code COLLECTION_STAGE} for a recovery slot on a case still in Collections
      */
     @Transactional
     public CollectionCase assignOfficer(UUID caseId, Long officerId) {
@@ -683,22 +705,189 @@ public class CollectionsService {
                     "Only the Collection Head or Recovery Head can assign a case to an officer");
         }
         CollectionCase c = getCase(caseId);
-        // The loan's live stage decides which officer slot is written and which Head may write it.
-        CollectionStage stage = CollectionStage.of(dpdOfCase(c));
-        CollectionStage.requireActionable(actorRole, dpdOfCase(c));
+        requireAgencyReach(c);
         boolean selfAssign = officerId != null && officerId.equals(actorStaffIdOrNull());
-        if (!selfAssign && !staffDirectory.isActiveWithRole(officerId, stage.executiveRole())) {
-            throw new BusinessException("INVALID_OFFICER", stage == CollectionStage.RECOVERY
+        CollectionStage slot;
+        if ("ADMIN".equals(actorRole)) {
+            CollectionStage working = CollectionStage.teamOf(actor.effectiveRole());
+            slot = selfAssign ? (working == null ? CollectionStage.COLLECTION : working)
+                    : staffDirectory.isActiveWithRole(officerId, CollectionStage.RECOVERY_EXECUTIVE)
+                            ? CollectionStage.RECOVERY : CollectionStage.COLLECTION;
+        } else {
+            slot = CollectionStage.teamOf(actorRole);
+        }
+        if (slot == CollectionStage.RECOVERY && c.stage() != CollectionStage.RECOVERY) {
+            throw new BusinessException("COLLECTION_STAGE",
+                    "This case has not been sent to Recovery — the Collection Head hands cases over");
+        }
+        if (!selfAssign && !staffDirectory.isActiveWithRole(officerId, slot.executiveRole())) {
+            throw new BusinessException("INVALID_OFFICER", slot == CollectionStage.RECOVERY
                     ? "The assignee must be an ACTIVE recovery executive"
                     : "The assignee must be an ACTIVE collections executive");
         }
-        if (stage == CollectionStage.RECOVERY) {
+        if (slot == CollectionStage.RECOVERY) {
             c.setRecoveryOfficerId(officerId);
             c.setRecoveryAssignedAt(Instant.now());
         } else {
             c.setAssignedOfficerId(officerId);
         }
         return caseRepository.save(c);
+    }
+
+    // --- Collection -> Recovery handover (V111) ------------------------------
+
+    /** Who may hand a case to Recovery or take it back: the Collection Head and ADMIN. */
+    private static final Set<String> HANDOVER_ROLES = Set.of(CollectionStage.COLLECTION_HEAD, "ADMIN");
+
+    private static final int MAX_HANDOVER_BATCH = 200;
+
+    private void requireHandoverRole() {
+        if (!HANDOVER_ROLES.contains(ActorContext.get().role())) {
+            throw new BusinessException("FORBIDDEN_ROLE",
+                    "Only the Collection Head (or Admin) sends cases to Recovery");
+        }
+    }
+
+    /**
+     * The Collection Head (or ADMIN) sends loans to Recovery. Nothing goes there by itself: this is the
+     * only way a case enters the external agency's book. Each loan must be LIVE and more than 7 days past
+     * due ({@link CollectionStage#RECOVERY_START_DPD}+); one that is not — or is already in Recovery — is
+     * skipped with a reason, and the rest still go. A loan with no case yet gets one (as "Open case"
+     * would). The collection officer stays on the case and keeps working it; the Recovery Head is told and
+     * allocates it. Each send is written to {@code collection_stage_event}.
+     */
+    @Transactional
+    public com.navix.collections.dto.CollectionsDtos.RecoveryHandoverResult sendToRecovery(
+            List<Long> loanIds, String note) {
+        requireHandoverRole();
+        if (loanIds == null || loanIds.isEmpty()) {
+            throw new BusinessException("NO_LOANS", "Pick at least one loan to send to Recovery");
+        }
+        List<Long> ids = loanIds.stream().filter(Objects::nonNull).distinct().toList();
+        if (ids.size() > MAX_HANDOVER_BATCH) {
+            throw new BusinessException("TOO_MANY_LOANS", "Send at most " + MAX_HANDOVER_BATCH + " loans at a time");
+        }
+        String reason = trimNote(note);
+        Map<Long, LoanSummary> loans = loanDirectory.findLoans(ids);
+        List<Long> sent = new ArrayList<>();
+        List<com.navix.collections.dto.CollectionsDtos.RecoveryHandoverResult.Skipped> skipped = new ArrayList<>();
+        for (Long loanId : ids) {
+            LoanSummary loan = loans.get(loanId);
+            String refusal = handoverRefusal(loan);
+            if (refusal != null) {
+                skipped.add(new com.navix.collections.dto.CollectionsDtos.RecoveryHandoverResult.Skipped(
+                        loanId, refusal, handoverMessage(refusal, loan)));
+                continue;
+            }
+            Optional<CollectionCase> existing = caseRepository.findFirstByLoanIdOrderByCreatedAtDesc(loanId);
+            if (existing.isPresent() && existing.get().getSentToRecoveryAt() != null) {
+                skipped.add(new com.navix.collections.dto.CollectionsDtos.RecoveryHandoverResult.Skipped(
+                        loanId, "ALREADY_IN_RECOVERY", "Already in Recovery"));
+                continue;
+            }
+            CollectionCase c = existing.orElseGet(() -> {
+                CollectionCase nc = new CollectionCase();
+                nc.setLoanId(loanId);
+                return caseRepository.save(nc);
+            });
+            if (existing.isEmpty()) {
+                // No "case opened" ping here: the handover notification below is the news, and the
+                // opened event would reach the Recovery Head too (the case is in Recovery by commit).
+                loanDirectory.markInCollections(loanId);
+            }
+            Instant now = Instant.now();
+            int dpd = dpd(loan);
+            c.setSentToRecoveryAt(now);
+            c.setSentToRecoveryBy(actorStaffIdOrNull());
+            c.setRecoveryOfficerId(null);
+            c.setRecoveryAssignedAt(null);
+            caseRepository.save(c);
+            recordStageEvent(c, com.navix.collections.entity.CollectionStageEvent.SENT_TO_RECOVERY, dpd, reason);
+            eventPublisher.publishEvent(new com.navix.common.notification.event.CaseSentToRecoveryEvent(
+                    c.getId(), loanId, loan.customerId(), dpd, now));
+            sent.add(loanId);
+        }
+        return new com.navix.collections.dto.CollectionsDtos.RecoveryHandoverResult(sent, skipped);
+    }
+
+    /**
+     * The Collection Head (or ADMIN) takes a case back from Recovery: it leaves the agency's book at once
+     * (the agency loses all reach to the borrower), its recovery officer is cleared, and the collection
+     * officer carries on. A reason is required. Written to {@code collection_stage_event}.
+     */
+    @Transactional
+    public CaseDetailView recallFromRecovery(UUID caseId, String note) {
+        requireHandoverRole();
+        String reason = trimNote(note);
+        if (reason == null) {
+            throw new BusinessException("REASON_REQUIRED", "Say why the case is coming back from Recovery");
+        }
+        CollectionCase c = getCase(caseId);
+        if (c.getSentToRecoveryAt() == null) {
+            throw new BusinessException("NOT_IN_RECOVERY", "This case is not in Recovery");
+        }
+        int dpd = dpdOfCase(c);
+        c.setSentToRecoveryAt(null);
+        c.setSentToRecoveryBy(null);
+        c.setRecoveryOfficerId(null);
+        c.setRecoveryAssignedAt(null);
+        caseRepository.save(c);
+        recordStageEvent(c, com.navix.collections.entity.CollectionStageEvent.RECALLED, dpd, reason);
+        return buildDetail(c);
+    }
+
+    /** Every send / recall on a case, newest first. Readable wherever the case is. */
+    @Transactional(readOnly = true)
+    public List<com.navix.collections.dto.CollectionsDtos.StageEventView> stageHistory(UUID caseId) {
+        requireCollectionsStaff();
+        CollectionCase c = getCase(caseId);
+        requireCaseOwnership(c);
+        requireAgencyReach(c);
+        List<com.navix.collections.entity.CollectionStageEvent> events = stageEvents.findByCaseIdOrderByCreatedAtDesc(caseId);
+        Map<Long, String> names = officerNames(events.stream()
+                .map(com.navix.collections.entity.CollectionStageEvent::getActorId)
+                .filter(Objects::nonNull).distinct().toList());
+        return events.stream().map(e -> new com.navix.collections.dto.CollectionsDtos.StageEventView(
+                e.getAction(), e.getDpd(), e.getActorId(),
+                e.getActorId() == null ? null : names.get(e.getActorId()),
+                e.getActorRole(), e.getNote(), e.getCreatedAt())).toList();
+    }
+
+    /** Null when the loan may be sent to Recovery, else the refusal code. */
+    private String handoverRefusal(LoanSummary loan) {
+        if (loan == null) return "LOAN_NOT_FOUND";
+        if (loan.status() == null || !Set.of("ACTIVE", "OVERDUE", "IN_COLLECTIONS").contains(loan.status())) {
+            return "LOAN_NOT_LIVE";
+        }
+        if (!CollectionStage.eligibleForRecovery(dpd(loan))) return "NOT_ELIGIBLE_FOR_RECOVERY";
+        return null;
+    }
+
+    private String handoverMessage(String code, LoanSummary loan) {
+        return switch (code) {
+            case "LOAN_NOT_FOUND" -> "No such loan";
+            case "LOAN_NOT_LIVE" -> "The loan is not live (" + loan.status() + ")";
+            default -> "Only " + dpd(loan) + " days past due — a loan can go to Recovery once it is more than "
+                    + (CollectionStage.RECOVERY_START_DPD - 1) + " days past due";
+        };
+    }
+
+    private static String trimNote(String note) {
+        if (note == null || note.isBlank()) return null;
+        String t = note.strip();
+        return t.length() > 500 ? t.substring(0, 500) : t;
+    }
+
+    private void recordStageEvent(CollectionCase c, String action, int dpd, String note) {
+        com.navix.collections.entity.CollectionStageEvent e = new com.navix.collections.entity.CollectionStageEvent();
+        e.setCaseId(c.getId());
+        e.setLoanId(c.getLoanId());
+        e.setAction(action);
+        e.setDpd(dpd);
+        e.setActorId(actorStaffIdOrNull());
+        e.setActorRole(ActorContext.get().role());
+        e.setNote(note);
+        stageEvents.save(e);
     }
 
     /**
@@ -751,15 +940,30 @@ public class CollectionsService {
 
     /** Cases holding {@code staffId} in the slot of the caller's team (collection or recovery officer). */
     private List<CollectionCase> casesOwnedBy(Long staffId) {
-        return CollectionStage.teamOf(ActorContext.get().effectiveRole()) == CollectionStage.RECOVERY
-                ? caseRepository.findByRecoveryOfficerId(staffId)
+        return viewerTeam() == CollectionStage.RECOVERY
+                ? caseRepository.findByRecoveryOfficerId(staffId).stream()
+                        .filter(c -> c.getSentToRecoveryAt() != null).toList()
                 : caseRepository.findByAssignedOfficerId(staffId);
+    }
+
+    /** The desk team of the caller's WORKING role, or null (ADMIN, non-desk roles). */
+    private static CollectionStage viewerTeam() {
+        return CollectionStage.teamOf(ActorContext.get().effectiveRole());
+    }
+
+    /**
+     * The officer a viewer sees as the case's owner: their own team's slot (a Collection Head sees the
+     * collection executive, the Recovery Head the recovery executive); anyone else the stage owner.
+     */
+    private static Long ownerForViewer(CollectionCase c) {
+        CollectionStage team = viewerTeam();
+        return team == null ? c.stageOwner() : c.ownerFor(team);
     }
 
     /**
      * An executive may only touch cases assigned to them: a Collection Executive the cases they hold as
-     * collection officer (still readable after the handoff — the history is theirs), a Recovery Executive
-     * the cases they hold as recovery officer.
+     * collection officer (in either stage — collections keeps working a case sent to Recovery), a Recovery
+     * Executive the cases they hold as recovery officer.
      */
     private void requireCaseOwnership(CollectionCase c) {
         String effective = ActorContext.get().effectiveRole();
@@ -773,14 +977,15 @@ public class CollectionsService {
 
     /**
      * The external recovery agency (real role RECOVERY_*) reaches a case only while its loan is LIVE and
-     * in the recovery stage — once the loan closes (or for a loan never past DPD 7) the case is outside
-     * its book, so it reads as not found rather than leaking the borrower.
+     * the Collection Head has sent it to Recovery — once the loan closes, the case is recalled, or for a
+     * case never sent, it is outside the agency's book, so it reads as not found rather than leaking the
+     * borrower.
      */
     private void requireAgencyReach(CollectionCase c) {
         if (!CollectionStage.isRecoveryRole(ActorContext.get().role())) return;
-        LoanSummary loan = c.getLoanId() == null ? null : loanDirectory.findLoan(c.getLoanId()).orElse(null);
-        if (loan == null || (loan.status() != null && TERMINAL_LOAN_STATUSES.contains(loan.status()))
-                || CollectionStage.of(dpd(loan)) != CollectionStage.RECOVERY) {
+        LoanSummary loan = c.getLoanId() == null || c.getSentToRecoveryAt() == null ? null
+                : loanDirectory.findLoan(c.getLoanId()).orElse(null);
+        if (loan == null || (loan.status() != null && TERMINAL_LOAN_STATUSES.contains(loan.status()))) {
             throw new ResourceNotFoundException("CollectionCase", String.valueOf(c.getId()));
         }
     }
@@ -790,9 +995,9 @@ public class CollectionsService {
         return CollectionStage.isRecoveryRole(ActorContext.get().role());
     }
 
-    /** RECOVERY_STAGE / COLLECTION_STAGE when the caller's team does not own the case's live stage. */
+    /** COLLECTION_STAGE when the recovery agency acts on a case that was not sent to Recovery. */
     private void requireStageActionable(CollectionCase c) {
-        CollectionStage.requireActionable(ActorContext.get().role(), dpdOfCase(c));
+        CollectionStage.requireActionable(ActorContext.get().role(), c.stage());
     }
 
     /** For sibling services (settlements, payments): throws CASE_NOT_ASSIGNED when out of scope. */
@@ -804,8 +1009,8 @@ public class CollectionsService {
     }
 
     /**
-     * For sibling services' WRITE paths: in scope ({@link #assertCaseAccessible}) AND the caller's team
-     * owns the loan's live stage (RECOVERY_STAGE / COLLECTION_STAGE otherwise).
+     * For sibling services' WRITE paths: in scope ({@link #assertCaseAccessible}) AND the caller may act
+     * on the case's stage (COLLECTION_STAGE for the agency on a case not sent to Recovery).
      */
     @Transactional(readOnly = true)
     public void assertCaseActionable(UUID caseId) {
@@ -838,10 +1043,27 @@ public class CollectionsService {
         }
     }
 
-    /** The live stage of a case's loan. */
+    /** The stage of a case: RECOVERY once the Collection Head has sent it there. */
     @Transactional(readOnly = true)
     public CollectionStage stageOfCase(UUID caseId) {
-        return CollectionStage.of(dpdOfCase(getCase(caseId)));
+        return getCase(caseId).stage();
+    }
+
+    /** loan id → stage of its (latest) case; a loan without a case is COLLECTION. Empty input → empty map. */
+    @Transactional(readOnly = true)
+    public Map<Long, CollectionStage> stagesByLoanId(java.util.Collection<Long> loanIds) {
+        if (loanIds == null || loanIds.isEmpty()) return Map.of();
+        Map<Long, CollectionCase> latest = new HashMap<>();
+        for (CollectionCase c : caseRepository.findByLoanIdIn(loanIds)) {
+            latest.merge(c.getLoanId(), c, (a, b) -> b.getCreatedAt() != null
+                    && (a.getCreatedAt() == null || b.getCreatedAt().isAfter(a.getCreatedAt())) ? b : a);
+        }
+        Map<Long, CollectionStage> out = new HashMap<>();
+        for (Long id : loanIds) {
+            CollectionCase c = latest.get(id);
+            out.put(id, c == null ? CollectionStage.COLLECTION : c.stage());
+        }
+        return out;
     }
 
     /** Ids of the cases the caller is scoped to, or null when unscoped. */
@@ -867,21 +1089,21 @@ public class CollectionsService {
     private CaseDetailView buildDetail(CollectionCase c) {
         LoanSummary loan = loanDirectory.findLoan(c.getLoanId()).orElse(null);
         int dpd = dpd(loan);
-        CollectionStage stage = CollectionStage.of(dpd);
+        CollectionStage stage = c.stage();
         String collectionName = officerName(c.getAssignedOfficerId());
         String recoveryName = officerName(c.getRecoveryOfficerId());
-        Long owner = c.ownerFor(stage);
-        return new CaseDetailView(c.getId(), c.getLoanId(), owner,
-                stage == CollectionStage.RECOVERY ? recoveryName : collectionName, c.getCreatedAt(),
+        Long owner = ownerForViewer(c);
+        return new CaseDetailView(c.getId(), c.getLoanId(), owner, officerName(owner), c.getCreatedAt(),
                 dpd, dpdCalculator.bucket(dpd), loan, stage,
-                c.getAssignedOfficerId(), collectionName, c.getRecoveryOfficerId(), recoveryName);
+                c.getAssignedOfficerId(), collectionName, c.getRecoveryOfficerId(), recoveryName,
+                c.getSentToRecoveryAt(), officerName(c.getSentToRecoveryBy()));
     }
 
     private CaseView toListView(CollectionCase c) {
         LoanSummary loan = loanDirectory.findLoan(c.getLoanId()).orElse(null);
         int dpd = dpd(loan);
-        CollectionStage stage = CollectionStage.of(dpd);
-        Long owner = c.ownerFor(stage);
+        CollectionStage stage = c.stage();
+        Long owner = ownerForViewer(c);
         return new CaseView(c.getId(), c.getLoanId(), owner,
                 officerName(owner), c.getCreatedAt(),
                 dpd, dpdCalculator.bucket(dpd),
@@ -899,8 +1121,8 @@ public class CollectionsService {
                                 Map<Long, String> officerNames) {
         LoanSummary loan = c.getLoanId() == null ? null : loanById.get(c.getLoanId());
         int dpd = dpd(loan);
-        CollectionStage stage = CollectionStage.of(dpd);
-        Long officerId = c.ownerFor(stage);
+        CollectionStage stage = c.stage();
+        Long officerId = ownerForViewer(c);
         return new CaseView(c.getId(), c.getLoanId(), officerId,
                 officerId == null ? null : officerNames.get(officerId), c.getCreatedAt(),
                 dpd, dpdCalculator.bucket(dpd),

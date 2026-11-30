@@ -159,6 +159,30 @@ public class CollectionsController {
         return ApiResponse.ok(collectionsService.openCase(request.loanId()));
     }
 
+    /**
+     * The Collection Head (or ADMIN) sends loans to Recovery — the only way a case enters the recovery
+     * agency's book. Each loan must be live and more than 7 days past due; the rest are skipped with a reason.
+     */
+    @PostMapping("/recovery/send")
+    public ApiResponse<com.navix.collections.dto.CollectionsDtos.RecoveryHandoverResult> sendToRecovery(
+            @Valid @RequestBody com.navix.collections.dto.CollectionsDtos.SendToRecoveryRequest request) {
+        return ApiResponse.ok(collectionsService.sendToRecovery(request.loanIds(), request.note()));
+    }
+
+    /** The Collection Head (or ADMIN) takes a case back from Recovery, with a reason. */
+    @PostMapping("/cases/{caseId}/recall")
+    public ApiResponse<CaseDetailView> recallFromRecovery(@PathVariable UUID caseId,
+            @RequestBody com.navix.collections.dto.CollectionsDtos.RecallFromRecoveryRequest request) {
+        return ApiResponse.ok(collectionsService.recallFromRecovery(caseId, request == null ? null : request.note()));
+    }
+
+    /** Every send to / recall from Recovery on a case, newest first. */
+    @GetMapping("/cases/{caseId}/stage-history")
+    public ApiResponse<List<com.navix.collections.dto.CollectionsDtos.StageEventView>> stageHistory(
+            @PathVariable UUID caseId) {
+        return ApiResponse.ok(collectionsService.stageHistory(caseId));
+    }
+
     @GetMapping("/cases")
     public ApiResponse<List<CaseView>> listCases() {
         return ApiResponse.ok(collectionsService.listCaseViews());

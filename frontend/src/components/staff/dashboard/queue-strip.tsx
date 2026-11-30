@@ -49,11 +49,11 @@ const QUEUE: Partial<Record<StaffRole, { label: string; info: string }>> = {
   },
   RECOVERY_HEAD: {
     label: "Recovery settlements awaiting Admin",
-    info: "Settlements your team proposed on loans more than 7 days past due (DPD 8+). Admin approves or rejects them; payments you collect are verified by the Accountant or Admin.",
+    info: "Settlements your team proposed on the cases sent to Recovery. Admin approves or rejects them; payments you collect are verified by the Accountant or Admin.",
   },
   RECOVERY_EXECUTIVE: {
     label: "Open recovery cases",
-    info: "Work the recovery cases (more than 7 days past due) assigned to you and log borrower interactions.",
+    info: "Work the recovery cases assigned to you and log borrower interactions.",
   },
 };
 
@@ -222,7 +222,7 @@ export function QueueStrip({ role, staffId }: { role: StaffRole; staffId?: strin
     refetchInterval: REFRESH_MS,
   });
 
-  // The Recovery desk mirrors the Collection desk; the server pins its lists to DPD 8+.
+  // The Recovery desk mirrors the Collection desk; the server pins its lists to cases sent to Recovery.
   const deskHead = role === "COLLECTION_HEAD" || role === "RECOVERY_HEAD";
   const deskExec = role === "COLLECTION_EXECUTIVE" || role === "RECOVERY_EXECUTIVE";
   const casesQuery = useQuery({

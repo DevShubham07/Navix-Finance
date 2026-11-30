@@ -145,7 +145,7 @@ function NeedsAssignmentPanel({
   collapsed: boolean;
   onToggle: () => void;
   now: Date;
-  /** The Head's own stage (COLLECTION up to DPD 7, RECOVERY from DPD 8); undefined = both (Admin). */
+  /** The Head's own stage (COLLECTION, or RECOVERY for the agency); undefined = both (Admin). */
   stage?: CollectionStage;
 }) {
   // The register's own "Unallocated" filter, so this panel and the officer column's checklist agree on
@@ -403,7 +403,7 @@ export function CollectionsHeadDesk({ onFilterOfficer }: { onFilterOfficer?: (st
 
   if (!show) return null;
   // The Admin working role reads the whole book; a (real or working) Collection Head reads their desk.
-  // A Recovery Head's desk is the recovery stage (DPD 8+); their team figures live on the Recovery
+  // A Recovery Head's desk is the cases sent to Recovery; their team figures live on the Recovery
   // dashboard, which tracks recovery officers (the Team-today panel counts collection officers).
   const recovery = isRecoveryRole(me.role);
   const view: DashView = me.role === "ADMIN" ? "ADMIN" : "COLLECTION_HEAD";

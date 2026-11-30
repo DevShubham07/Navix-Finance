@@ -274,7 +274,7 @@ export default function CollectionsSettlementsPage() {
         </button>
       </PageHeader>
 
-      {/* Admin releases settlement payments on recovery loans (DPD 8+) — the recovery agency is external
+      {/* Admin releases settlement payments on recovery loans (cases sent to Recovery) — the recovery agency is external
           and never approves money; the Collection Head keeps theirs on Live applications. */}
       <PermissionGate permission="recovery:approve" fallback={null}>
         <div className="mb-4">
@@ -533,7 +533,7 @@ export default function CollectionsSettlementsPage() {
                           >
                             {!canApproveStage(me?.role, s.stage) ? (
                               // Who decides: the Collection Head on a collection loan, Admin on a recovery
-                              // loan (DPD 8+; the recovery agency is external). The server refuses others.
+                              // loan (a case sent to Recovery; the recovery agency is external). The server refuses others.
                               <span className="text-xs italic text-muted" title={s.stage ? stageLockReason(s.stage) : undefined}>
                                 Awaiting {approverOf(s.stage)}
                               </span>

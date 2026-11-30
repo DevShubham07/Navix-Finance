@@ -14,9 +14,9 @@ import { Field, FieldGrid } from "@/components/ui/field-grid";
 import { CallLogRow, Section } from "@/components/staff/detail-parts";
 import {
   STAGE_LABEL,
+  assignTeam,
   canActOnStage,
   stageLockReason,
-  stageOf,
   type CollectionStage,
 } from "@/lib/collections/stage";
 import { errMessage } from "@/components/staff/live-pipeline";
@@ -29,6 +29,7 @@ import { bucketOf, dpdDays, loanCycle, ordinal } from "@/lib/calc/loan-kpis";
 import { COLLECTION_BUCKETS } from "@/lib/collection-buckets";
 import { parsePositiveRupees, sanitizeRupeeInput } from "@/lib/collections/rupee-amount-input";
 import { useStaffSession } from "@/lib/auth/staff-session";
+import { RecoveryHandoverPanel } from "@/components/staff/collections/recovery-handover";
 import { can as rbacCan, type Permission } from "@/lib/auth/rbac";
 import { istCalendarToday } from "@/lib/customers/customer-360";
 import { formatDate, formatDateTime } from "@/lib/utils";
@@ -105,9 +106,9 @@ export function CollectionsTab(ctx: TabCtx) {
   const cycle = loanCycle(ctx.detail.loans, loan.id);
   const paidUp = loan.status === "CLOSED" || loan.status === "REPAID";
   const ptpOverdue = col.ptp != null && !paidUp && col.ptp < todayISO();
-  // Collection (DPD <= 7) vs Recovery (DPD 8+): a desk role acts only on its own team's stage; the
-  // other team keeps read access (the server refuses with RECOVERY_STAGE / COLLECTION_STAGE).
-  const stage: CollectionStage = c?.stage ?? stageOf(dpd);
+  // Collection, or Recovery once the Collection Head sent the case there. Collections works both stages;
+  // the recovery agency only Recovery (the server refuses it with COLLECTION_STAGE).
+  const stage: CollectionStage = c?.stage ?? "COLLECTION";
   const stageOk = canActOnStage(sess?.role, stage);
   const canManage = roleCanManage && stageOk;
   const canInteract = roleCanInteract && stageOk;
@@ -133,18 +134,18 @@ export function CollectionsTab(ctx: TabCtx) {
                 </span>
               ) : null}
             </Field>
-            <Field label="Stage" caption={stage === "RECOVERY" ? "more than 7 days past due" : "up to 7 days past due"}>
+            <Field label="Stage" caption={stage === "RECOVERY" ? "sent by the Collection Head" : "not sent to Recovery"}>
               {paidUp ? null : (
                 <Badge variant={stage === "RECOVERY" ? "error" : "info"} size="sm">
                   {STAGE_LABEL[stage]}
                 </Badge>
               )}
             </Field>
-            <Field label={stage === "RECOVERY" ? "Recovery officer" : "Assigned officer"}>
-              {c ? (c.assignedOfficerName ?? "Not yet assigned") : null}
+            <Field label="Collections officer">
+              {c ? (c.collectionOfficerName ?? "Not yet assigned") : null}
             </Field>
-            {stage === "RECOVERY" && c?.collectionOfficerName && (
-              <Field label="Collection officer (before handoff)">{c.collectionOfficerName}</Field>
+            {stage === "RECOVERY" && (
+              <Field label="Recovery officer">{c?.recoveryOfficerName ?? "Unallocated"}</Field>
             )}
             <Field label="Case status">{c || col.notAssigned ? "Open" : col.caseQ.isLoading || col.caseQ.error ? null : "No case"}</Field>
             <Field label="Promise to pay" keyLabel tone={ptpOverdue ? "error" : "ink"} caption={ptpOverdue ? "overdue" : undefined}>
@@ -155,6 +156,16 @@ export function CollectionsTab(ctx: TabCtx) {
           </FieldGrid>
         </div>
       </Section>
+
+      {!paidUp && (
+        <RecoveryHandoverPanel
+          loanId={loan.id}
+          dpd={dpd ?? 0}
+          kase={c ?? null}
+          live={["ACTIVE", "OVERDUE", "IN_COLLECTIONS"].includes(String(loan.status))}
+          role={sess?.role}
+        />
+      )}
 
       {!paidUp && (roleCanManage || roleCanInteract) && !stageOk && (
         <div className="rounded border border-line bg-grey-50 p-3 text-sm text-muted">
@@ -333,10 +344,11 @@ function AssignSection({
   currentOfficerName: string | null;
   onAssigned: () => void;
 }) {
-  // The live stage decides the team: Recovery Executives from DPD 8, Collection Executives before.
+  // Each team assigns into its own slot on the case (a Head lists their own team; Admin the case's stage).
+  const team = assignTeam(useStaffSession().session?.role, stage);
   const officersQ = useQuery({
-    queryKey: ["collection-officers", stage],
-    queryFn: () => collectionsApi.listOfficers(stage),
+    queryKey: ["collection-officers", team],
+    queryFn: () => collectionsApi.listOfficers(team),
   });
   const [officerId, setOfficerId] = React.useState("");
   const assign = useMutation({
@@ -353,7 +365,7 @@ function AssignSection({
       <p className="mb-2 text-xs text-muted">Current: <span className="text-ink">{currentOfficerName ?? "—"}</span></p>
       <div className="flex flex-wrap items-end gap-3">
         <Select
-          label={stage === "RECOVERY" ? "Recovery executive (active)" : "Collections executive (active)"}
+          label={team === "RECOVERY" ? "Recovery executive (active)" : "Collections executive (active)"}
           value={officerId}
           onChange={(e) => setOfficerId(e.target.value)}
           options={[

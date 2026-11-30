@@ -183,7 +183,7 @@ export const NAV: NavGroup[] = [
         // (no `seg`) is the "all" view, so only the real segments get a chip.
         sub: LOAN_SEGMENTS.map((seg) => ({ label: LOAN_SEGMENT_LABEL[seg], seg, tone: LOAN_SEGMENT_TONE[seg] })),
       },
-      // Recovery roles open the same register pinned server-side to DPD 8+ (more than 7 days past due).
+      // Recovery roles open the same register pinned server-side to the cases sent to Recovery.
       { label: "DPD buckets (all loans)", href: "/staff/collections", Icon: HandCoins, perm: ["collections:interact", "collections:manage", "collections:overview"], collectionBuckets: true, labelFor: { COLLECTION_EXECUTIVE: "My DPD cases", RECOVERY_HEAD: "Recovery cases (DPD 8+)", RECOVERY_EXECUTIVE: "My recovery cases" } },
       // The Admin overview's Recovery tab as a direct link; a Recovery Head/Executive's Dashboard IS it.
       { label: "Recovery dashboard", href: "/staff/dashboard?tab=recovery", Icon: ShieldAlert, perm: "recovery:dashboard" },

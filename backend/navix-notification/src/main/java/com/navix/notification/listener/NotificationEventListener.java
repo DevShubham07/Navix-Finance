@@ -341,18 +341,28 @@ public class NotificationEventListener {
                 .build());
     }
 
+    /** Optional: absent in slices that do not load navix-collections (a loan then counts as Collection). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.navix.common.collections.CollectionCaseDirectory collectionCases;
+
     /**
-     * Whether the loan is in the RECOVERY stage now (more than 7 days past due, {@code CollectionStage}),
-     * so the stage-scoped policies reach the Recovery team. An unresolvable loan counts as collection.
+     * Whether the loan's case has been SENT to Recovery by the Collection Head (V111), so the
+     * stage-scoped policies reach the Recovery team and Admin. An unresolvable loan counts as collection.
      */
     private boolean inRecovery(Long loanId) {
-        if (loanId == null) return false;
-        return loanDirectory.findLoan(loanId).map(l -> l.dueDate() != null
-                && com.navix.common.collections.CollectionStage.of((int) Math.max(0,
-                        java.time.temporal.ChronoUnit.DAYS.between(l.dueDate(),
-                                java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")))))
-                        == com.navix.common.collections.CollectionStage.RECOVERY)
-                .orElse(false);
+        return loanId != null && collectionCases != null && collectionCases.inRecovery(loanId);
+    }
+
+    @Async("notificationExecutor")
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onCaseSentToRecovery(com.navix.common.notification.event.CaseSentToRecoveryEvent e) {
+        dispatcher.dispatch(NotificationType.CASE_SENT_TO_RECOVERY, NotificationContext.builder()
+                .recoveryStage(true)
+                .customerId(e.customerId())
+                .loanId(e.loanId())
+                .caseId(e.caseId())
+                .put("dpd", e.dpd())
+                .build());
     }
 
     @Async("notificationExecutor")

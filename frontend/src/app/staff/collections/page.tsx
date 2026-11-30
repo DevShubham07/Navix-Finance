@@ -39,6 +39,7 @@ import { ExportMenu } from "@/components/staff/export-menu";
 import { useQueueSelection } from "@/components/staff/pipeline/bulk-actions";
 import { useStaffMe, useCan } from "@/components/staff/pipeline/hooks";
 import { BulkAssignOfficerDialog, InlineOfficerSelect } from "@/components/staff/collections-assign";
+import { SendToRecoveryDialog } from "@/components/staff/collections/recovery-handover";
 import { CollectionsHeadDesk } from "@/components/staff/collections/head-desk";
 import { pageTitleFor } from "@/components/staff/staff-nav";
 import { AdminLogPaymentButton } from "@/components/staff/admin-log-payment";
@@ -56,11 +57,12 @@ import { collectionHandoverColumns } from "@/lib/export/collection-handover-colu
 import { BUCKET_TONE, COLLECTION_BUCKETS, isDpdBucket } from "@/lib/collection-buckets";
 import {
   RECOVERY_START_DPD,
-  STAGE_LABEL,
   canActOnStage,
   isRecoveryRole,
   stageLockReason,
-  stageOf,
+  canHandOver,
+  eligibleForRecovery,
+  teamOf,
   type CollectionStage,
 } from "@/lib/collections/stage";
 import type { StaffRole } from "@/lib/auth/rbac";
@@ -135,7 +137,7 @@ interface Row {
   creditDecidedByName: string | null;
   disbursedByName: string | null;
   caseOpenedAt: string | null;
-  /** COLLECTION (DPD ≤ 7) or RECOVERY (DPD 8+) — which team works the row. */
+  /** COLLECTION, or RECOVERY once the Collection Head sent the case there. */
   stage: CollectionStage;
 }
 
@@ -165,7 +167,7 @@ function toRow(w: WorklistRow): Row {
     creditDecidedByName: w.creditDecidedByName,
     disbursedByName: w.disbursedByName,
     caseOpenedAt: w.caseOpenedAt,
-    stage: w.stage ?? stageOf(w.dpd),
+    stage: w.stage ?? "COLLECTION",
   };
 }
 
@@ -194,27 +196,27 @@ function DpdCell({ row, now }: { row: Row; now: Date }) {
 }
 
 /**
- * The handoff rule, spelled out once above the cards so nobody has to guess which team owns a row:
- * Collections up to 7 days past due, Recovery from DPD 8. Read-only rows of the other stage say so too.
+ * The handover rule, spelled out once above the cards: nothing moves to Recovery by itself — the Collection
+ * Head sends a case there once the loan is more than 7 days past due, and Collections keeps working it.
  */
 function StageRuleBanner({ recoveryDesk, role }: { recoveryDesk: boolean; role: StaffRole | undefined }) {
   const collectionDesk = role === "COLLECTION_HEAD" || role === "COLLECTION_EXECUTIVE";
   return (
     <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-line bg-grey-50 px-3 py-2 text-xs text-ink">
       <span>
-        <strong>Collection</strong> · upcoming and 1–{RECOVERY_START_DPD - 1} days past due
+        <strong>Collection</strong> · every case, until the Collection Head sends it on
       </span>
       <span aria-hidden="true" className="text-muted">→</span>
       <span>
-        <strong className="text-error-700">Recovery</strong> · more than {RECOVERY_START_DPD - 1} days past due (DPD{" "}
-        {RECOVERY_START_DPD}+)
+        <strong className="text-error-700">Recovery</strong> · sent by the Collection Head, only once more than{" "}
+        {RECOVERY_START_DPD - 1} days past due (DPD {RECOVERY_START_DPD}+)
       </span>
       <span className="text-muted">
         {recoveryDesk
-          ? "You see the Recovery stage only."
+          ? "You see only the cases sent to Recovery."
           : collectionDesk
-            ? "Recovery-stage rows stay visible to you read-only; the Recovery team acts on them."
-            : "A loan moves to the Recovery Head's unallocated queue on the day it reaches DPD 8."}
+            ? "Collections keeps working a case after sending it to Recovery. Its money is decided by Admin."
+            : "Nothing moves to Recovery by itself. Money on a Recovery case is decided by Admin."}
       </span>
     </div>
   );
@@ -229,10 +231,11 @@ export default function CollectionsBucketPage() {
   // "DPD buckets (all)" page was merged into this one, so All loans is the landing scope.
   const me = useStaffMe().data;
   const role = me?.role;
-  // A recovery role (real or working) only ever sees the recovery stage (DPD 8+); the server pins it.
+  // A recovery role (real or working) only ever sees cases sent to Recovery (the server pins it); a case can
+  // only be sent from DPD 8, so the earlier buckets are always empty for it.
   const recoveryDesk = isRecoveryRole(role);
   const visibleBuckets = React.useMemo(
-    () => (recoveryDesk ? COLLECTION_BUCKETS.filter((b) => stageOf(b.minDpd) === "RECOVERY") : COLLECTION_BUCKETS),
+    () => (recoveryDesk ? COLLECTION_BUCKETS.filter((b) => eligibleForRecovery(b.minDpd)) : COLLECTION_BUCKETS),
     [recoveryDesk],
   );
   const bucket: Scope = isDpdBucket(raw) && visibleBuckets.some((b) => b.bucket === raw) ? raw : "ALL";
@@ -473,7 +476,8 @@ export default function CollectionsBucketPage() {
   // Bulk assign of a collections executive. `collections:manage` is COLLECTION_HEAD + ADMIN — the
   // same pair the per-case assign endpoint already permits, so the button and the server agree.
   const can = useCan();
-  const canBulkAssign = role != null && can("collections:manage");
+  const canHandOverRows = canHandOver(role);
+  const canBulkAssign = role != null && (can("collections:manage") || canHandOverRows);
   // The stage the bulk dialog assigns into — a Head can only bulk-assign their own team's loans, and
   // mixing stages would need two different teams, so the selection must be one stage.
   const [bulkOpen, setBulkOpen] = React.useState(false);
@@ -492,12 +496,20 @@ export default function CollectionsBucketPage() {
     return [...new Set(pageRows.filter((r) => ids.has(r.loanId)).map((r) => r.stage))];
   }, [pageRows, selectedLoanIds]);
   const bulkStage = selectedStages.length === 1 ? selectedStages[0] : undefined;
+  // A Head assigns into their own team's slot whatever the stage; only Admin (who assigns by the case's
+  // stage) needs a one-stage selection.
   const bulkBlocked =
-    selectedStages.length > 1
-      ? "The selection mixes Collection (≤ 7 DPD) and Recovery (8+ DPD) loans — they go to different teams. Select one stage."
+    selectedStages.length > 1 && teamOf(role) == null
+      ? "The selection mixes Collection and Recovery cases — Admin assigns each stage's own team. Select one stage, or switch to the Collection Head role."
       : bulkStage && !canActOnStage(role, bulkStage)
         ? stageLockReason(bulkStage)
         : null;
+  const [sendOpen, setSendOpen] = React.useState(false);
+  const sendable = React.useMemo(() => {
+    const ids = new Set(selectedLoanIds);
+    return pageRows.filter((r) => ids.has(r.loanId) && r.stage !== "RECOVERY" && eligibleForRecovery(r.dpd))
+      .map((r) => r.loanId);
+  }, [pageRows, selectedLoanIds]);
   // Same reason as above, for the header checkbox: `selection.toggleAll` compares set SIZE, so a
   // same-size selection carried over from another page would make "select all" read as "clear".
   const toggleAllOnPage = () => {
@@ -528,7 +540,7 @@ export default function CollectionsBucketPage() {
         title={`${pageTitleFor("/staff/collections", role, "Collections")} · ${meta.label}`}
         subtitle={[
           recoveryDesk
-            ? "Every live loan more than 7 days past due (DPD 8+) — the Recovery stage. DPD is computed on read."
+            ? "Every live loan the Collection Head has sent to Recovery. DPD is computed on read."
             : "Every live loan in this bucket — past due, or falling due within the week. DPD is computed on read.",
           describeRegister(th),
         ]
@@ -667,12 +679,7 @@ export default function CollectionsBucketPage() {
                   : "opacity-60 hover:-translate-y-0.5 hover:opacity-100 hover:shadow-md"
               }`}
             >
-              <p className="flex items-center justify-between gap-1 text-xs font-semibold text-white/90">
-                <span>{item.label}</span>
-                <span className="rounded-full bg-white/20 px-1.5 text-[0.625rem] uppercase tracking-wide">
-                  {STAGE_LABEL[stageOf(item.minDpd)]}
-                </span>
-              </p>
+              <p className="text-xs font-semibold text-white/90">{item.label}</p>
               <p className="font-serif text-2xl font-bold text-white">{c.n}</p>
               <p className="text-xs text-white/90">{paiseToINR(c.outstandingPaise)}</p>
             </button>
@@ -695,15 +702,32 @@ export default function CollectionsBucketPage() {
             <span className="text-xs font-semibold text-navy">
               {selectedLoanIds.length} selected on this page
             </span>
-            <button
-              type="button"
-              onClick={() => setBulkOpen(true)}
-              disabled={bulkBlocked != null}
-              title={bulkBlocked ?? undefined}
-              className="btn btn-sm btn-navy disabled:opacity-50"
-            >
-              Assign selected
-            </button>
+            {can("collections:manage") && (
+              <button
+                type="button"
+                onClick={() => setBulkOpen(true)}
+                disabled={bulkBlocked != null}
+                title={bulkBlocked ?? undefined}
+                className="btn btn-sm btn-navy disabled:opacity-50"
+              >
+                Assign selected
+              </button>
+            )}
+            {canHandOverRows && (
+              <button
+                type="button"
+                onClick={() => setSendOpen(true)}
+                disabled={sendable.length === 0}
+                title={
+                  sendable.length === 0
+                    ? `None of the selected loans can be sent: only loans more than ${RECOVERY_START_DPD - 1} days past due that are not already in Recovery`
+                    : `Hand ${sendable.length} case${sendable.length === 1 ? "" : "s"} to the recovery agency`
+                }
+                className="btn btn-sm btn-outline disabled:opacity-50"
+              >
+                Send to Recovery{sendable.length > 0 ? ` (${sendable.length})` : ""}
+              </button>
+            )}
             {bulkBlocked && <span className="max-w-xs text-xs text-muted">{bulkBlocked}</span>}
           </div>
         )}
@@ -817,7 +841,7 @@ export default function CollectionsBucketPage() {
                       {r.stage === "RECOVERY" && (
                         <span
                           className="ml-1 whitespace-nowrap rounded-full border border-error-700/30 px-1.5 py-0.5 text-[0.625rem] font-semibold uppercase text-error-700"
-                          title="More than 7 days past due — a Recovery case"
+                          title="Sent to Recovery by the Collection Head — the recovery agency works it alongside Collections"
                         >
                           Recovery
                         </span>
@@ -883,6 +907,13 @@ export default function CollectionsBucketPage() {
           />
         )}
       </div>
+
+      <SendToRecoveryDialog
+        loanIds={sendable}
+        open={sendOpen}
+        onClose={() => setSendOpen(false)}
+        onDone={selection.clear}
+      />
 
       <BulkAssignOfficerDialog
         loanIds={selectedLoanIds}

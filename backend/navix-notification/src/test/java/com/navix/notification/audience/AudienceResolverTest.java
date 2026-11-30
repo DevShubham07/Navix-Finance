@@ -91,7 +91,7 @@ class AudienceResolverTest {
     }
 
     @Test
-    void stageHeadsAreTheRecoveryHeadsOnceTheLoanIsInRecovery() {
+    void aRecoveryCaseReachesBothHeadsBecauseBothTeamsWorkIt() {
         when(staff.contactsByRole("COLLECTION_HEAD")).thenReturn(List.of(staffContact(8, "COLLECTION_HEAD")));
         when(staff.contactsByRole("RECOVERY_HEAD")).thenReturn(List.of(staffContact(15, "RECOVERY_HEAD")));
 
@@ -101,7 +101,11 @@ class AudienceResolverTest {
                 NotificationContext.builder().recoveryStage(true).build());
 
         assertThat(collection).extracting(ContactInfo::id).containsExactly(8L);
-        assertThat(recovery).extracting(ContactInfo::id).containsExactly(15L);
+        assertThat(recovery).extracting(ContactInfo::id).containsExactly(8L, 15L);
+        // Money on a recovery case is Admin's, so only Admins are asked to approve it.
+        when(staff.contactsByRole("ADMIN")).thenReturn(List.of(staffContact(1, "ADMIN")));
+        assertThat(resolver().resolve(Set.of(RecipientPolicy.TO_STAGE_APPROVERS),
+                NotificationContext.builder().recoveryStage(true).build())).extracting(ContactInfo::id).containsExactly(1L);
     }
 
     @Test

@@ -3958,7 +3958,7 @@ function dashQs(p: DashParams, extra?: Record<string, string | number | undefine
 
 /** `GET /api/dashboard/recovery` — mirrors `RecoveryDashboardService.Recovery`. Money is paise. */
 export interface DashRecovery {
-  /** First DPD that is Recovery's (8 = more than 7 days past due). */
+  /** First DPD on which a case may be sent to Recovery (8 = more than 7 days past due). */
   recoveryStartDpd: number;
   asOf: string;
   from: string;
@@ -3978,7 +3978,7 @@ export interface DashRecovery {
     recoveredLoans: number;
     closedCount: number;
     prevClosedCount: number;
-    /** Team views: loans that crossed DPD 8 in the period. Executive view: cases assigned to them. */
+    /** Team views: cases sent to Recovery in the period. Executive view: cases assigned to them. */
     enteredCount: number;
     prevEnteredCount: number;
     ptpDueToday: number;
@@ -4031,7 +4031,7 @@ export const dashboardApi = {
   leaderboard: (p: DashParams, board: DashBoard) =>
     bff<DashLeaderboard>(`${DASH_BASE}/leaderboard${dashQs(p, { board })}`, "GET"),
   roleView: (p: DashParams) => bff<DashRoleView>(`${DASH_BASE}/role-view${dashQs(p)}`, "GET"),
-  /** The Recovery dashboard (loans more than 7 days past due). Views ADMIN / RECOVERY_HEAD / RECOVERY_EXECUTIVE. */
+  /** The Recovery dashboard (cases sent to Recovery). Views ADMIN / RECOVERY_HEAD / RECOVERY_EXECUTIVE. */
   recovery: (p: DashParams) => bff<DashRecovery>(`${DASH_BASE}/recovery${dashQs(p)}`, "GET"),
   records: (p: DashRecordsParams) =>
     bff<DashRecords>(
@@ -4708,7 +4708,7 @@ export interface CaseView {
   borrowerName: string | null;
   outstandingPaise: number | null;
   dueDate: string | null;
-  /** COLLECTION (DPD ≤ 7) or RECOVERY (DPD 8+); `assignedOfficer*` is the owner in this stage. */
+  /** COLLECTION, or RECOVERY once sent there; `assignedOfficer*` is the officer in the viewer's team slot. */
   stage?: CollectionStage;
 }
 
@@ -4734,10 +4734,17 @@ export interface WorklistRow {
   loan: LoanSummary | null;
   /** Bureau / UAN / work-email trust stars (staff list rows); null when not computed. */
   trust?: TrustSignals | null;
-  /** COLLECTION (DPD ≤ 7) or RECOVERY (DPD 8+). `assignedOfficer*` is the owner in THIS stage. */
+  /**
+   * COLLECTION, or RECOVERY once the Collection Head sent the case there. `assignedOfficer*` is the officer
+   * in the VIEWER's team slot (Admin: the recovery officer on a recovery case, else the collection officer).
+   */
   stage?: CollectionStage;
-  /** The collection officer who held the case before the Recovery handoff (history). */
+  /** The collection officer (works the case in both stages). */
   collectionOfficerName?: string | null;
+  /** The recovery officer once in Recovery; null = the Recovery Head's "Unallocated". */
+  recoveryOfficerName?: string | null;
+  /** When the case was sent to Recovery; null = Collection stage. */
+  sentToRecoveryAt?: string | null;
 }
 
 export interface CaseDetailView {
@@ -4749,12 +4756,30 @@ export interface CaseDetailView {
   dpd: number;
   bucket: DpdBucket;
   loan: LoanSummary | null;
-  /** COLLECTION (DPD ≤ 7) or RECOVERY (DPD 8+). `assignedOfficer*` is the owner in THIS stage. */
+  /** COLLECTION, or RECOVERY once the Collection Head sent the case there. */
   stage?: CollectionStage;
   collectionOfficerId?: number | null;
   collectionOfficerName?: string | null;
   recoveryOfficerId?: number | null;
   recoveryOfficerName?: string | null;
+  sentToRecoveryAt?: string | null;
+  sentToRecoveryByName?: string | null;
+}
+
+/** One send to / recall from Recovery (the case's stage trail). */
+export interface StageEventView {
+  action: "SENT_TO_RECOVERY" | "RECALLED";
+  dpd: number;
+  actorId: number | null;
+  actorName: string | null;
+  actorRole: string | null;
+  note: string | null;
+  at: string;
+}
+
+export interface RecoveryHandoverResult {
+  sent: number[];
+  skipped: { loanId: number; code: string; message: string }[];
 }
 
 export interface InteractionView {
@@ -4816,7 +4841,7 @@ export interface SettlementView {
   penaltyDays: number | null;
   paidPaise: number | null;
   grossDuePaise: number | null;
-  /** Which team decides it: COLLECTION (DPD ≤ 7) or RECOVERY (DPD 8+). */
+  /** COLLECTION (the Collection Head decides) or RECOVERY (sent to Recovery — Admin decides). */
   stage?: CollectionStage;
 }
 
@@ -4867,7 +4892,7 @@ export interface CollectionPaymentView {
   /** The loan-ledger payment the Accountant's validation minted; null until validated. */
   ledgerPaymentId: number | null;
   borrowerName: string | null;
-  /** Which team's Head releases it: COLLECTION (DPD ≤ 7) or RECOVERY (DPD 8+). */
+  /** COLLECTION (the Collection Head releases) or RECOVERY (sent to Recovery — Admin releases). */
   stage?: CollectionStage;
 }
 
@@ -4976,6 +5001,13 @@ export const collectionsApi = {
   openCase: (loanId: number) => bff<CaseDetailView>(`${COLLECTIONS_BASE}/cases`, "POST", { loanId }),
   assignOfficer: (caseId: string, officerId: number) =>
     bff<CaseDetailView>(`${COLLECTIONS_BASE}/cases/${caseId}/assign`, "POST", { officerId }),
+  /** Collection Head / Admin: send loans (DPD 8+) to Recovery. Ineligible loans come back in `skipped`. */
+  sendToRecovery: (loanIds: number[], note?: string) =>
+    bff<RecoveryHandoverResult>(`${COLLECTIONS_BASE}/recovery/send`, "POST", { loanIds, note: note || null }),
+  /** Collection Head / Admin: take a case back from Recovery. `note` (the reason) is required. */
+  recallFromRecovery: (caseId: string, note: string) =>
+    bff<CaseDetailView>(`${COLLECTIONS_BASE}/cases/${caseId}/recall`, "POST", { note }),
+  stageHistory: (caseId: string) => bff<StageEventView[]>(`${COLLECTIONS_BASE}/cases/${caseId}/stage-history`, "GET"),
 
   // NOTE: the backend still exposes GET /api/collections/loans ("collectible loans"), but nothing
   // calls it any more: opening a case is implicit in assigning an officer from the awaiting-repayment

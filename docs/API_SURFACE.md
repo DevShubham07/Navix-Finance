@@ -167,6 +167,7 @@ not headers): settlement approve/reject enforces **SoD** (proposer ≠ approver)
 |---|---|
 | `GET/POST /api/collections/cases` · `GET /cases/{id}` | list/open/read a case (real **bigint** loan id; open flips the loan → IN_COLLECTIONS) |
 | `GET /api/collections/loans` · `GET /api/collections/officers` | collectible loans (ACTIVE/OVERDUE, due ≤ today) · ACTIVE collection officers (assignee picker) |
+| `POST /api/collections/recovery/send` · `POST /api/collections/cases/{caseId}/recall` · `GET /api/collections/cases/{caseId}/stage-history` | Collection Head / ADMIN send live loans more than 7 days past due to Recovery (`{loanIds, note}` → `{sent, skipped[]}`) · take a case back (`{note}` required) · the send/recall trail (V111) |
 | `POST /cases/{id}/assign` · `GET/POST /cases/{id}/interactions` | assign officer (real staff id) · log/list interactions |
 | `POST /cases/{id}/settlements` · `GET /settlements` · `POST /settlements/{id}/{approve,reject}` | propose · list · **approve / reject** (SoD; COLLECTION_HEAD/ADMIN) |
 | `GET /api/collections/dpd?dueDate=&asOf=` | days-past-due + bucket helper |

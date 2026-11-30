@@ -3,6 +3,8 @@ package com.navix.collections.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -651,7 +653,8 @@ class CollectionsServiceTest {
             actAs("100", role, null);
             assertThat(service.assignOfficer(caseId, 100L).getAssignedOfficerId()).isEqualTo(100L);
         }
-        when(staffDirectory.isActiveWithRole(55L, OFFICER_ROLE)).thenReturn(false);
+        // ADMIN's slot follows the officer's role: 55 is neither an active recovery nor collection executive.
+        lenient().when(staffDirectory.isActiveWithRole(eq(55L), any())).thenReturn(false);
         assertThatThrownBy(() -> service.assignOfficer(caseId, 55L)).isInstanceOf(BusinessException.class);
     }
 }

@@ -48,8 +48,8 @@ export const ADMIN_TABS: { id: AdminTabId; label: string }[] = [
   { id: "credit-report", label: "Credit Executive Report" },
   { id: "sales-report", label: "Sales Ops Report" },
   { id: "allocation", label: "Collection Allocation" },
-  // Loans more than 7 days past due — its own tab so the collections figures above stay as they were.
-  { id: "recovery", label: "Recovery (DPD 8+)" },
+  // The cases the Collection Head sent to Recovery — its own tab so the collections figures above stay as they were.
+  { id: "recovery", label: "Recovery" },
 ];
 
 export const ADMIN_TAB_REGISTRY: Record<AdminTabId, React.ComponentType<DashTabProps>> = {

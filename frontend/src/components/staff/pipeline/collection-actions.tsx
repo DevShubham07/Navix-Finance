@@ -15,7 +15,7 @@
  */
 
 import * as React from "react";
-import { STAGE_LABEL, canActOnStage, stageLockReason, stageOf, type CollectionStage } from "@/lib/collections/stage";
+import { STAGE_LABEL, assignTeam, canActOnStage, stageLockReason, type CollectionStage } from "@/lib/collections/stage";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { Loader2, ArrowRight, UserPlus } from "lucide-react";
@@ -33,13 +33,6 @@ export function useCollectionCases() {
   });
 }
 
-/** Whole IST days from `dueDate` (yyyy-MM-dd) to today, floored at 0. */
-function daysPastDue(dueDate: string): number {
-  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
-  const ms = Date.parse(`${today}T00:00:00Z`) - Date.parse(`${dueDate.slice(0, 10)}T00:00:00Z`);
-  return Math.max(0, Math.round(ms / 86_400_000));
-}
-
 export function CollectionAssignActions({ app, compact }: { app: ApplicationView; compact?: boolean }) {
   const qc = useQueryClient();
   const role = useStaffMe().data?.role;
@@ -48,16 +41,17 @@ export function CollectionAssignActions({ app, compact }: { app: ApplicationView
   const casesQ = useCollectionCases();
   const kase: CaseView | undefined = (casesQ.data ?? []).find((c) => c.loanId === app.loanId);
 
-  // Collection (DPD <= 7) vs Recovery (DPD 8+): only the stage's own team acts (ADMIN on both).
-  const stage: CollectionStage =
-    kase?.stage ?? stageOf(app.loanDueDate ? daysPastDue(app.loanDueDate) : 0);
+  // Collection, or Recovery once the Collection Head sent the case there: Collections and Admin act on
+  // both stages, the recovery agency only on Recovery.
+  const stage: CollectionStage = kase?.stage ?? "COLLECTION";
   const stageOk = canActOnStage(role, stage);
   const canManage = role != null && can("collections:manage") && stageOk;
   const canInteract = role != null && can("collections:interact") && stageOk;
 
+  const team = assignTeam(role, stage);
   const officersQ = useQuery({
-    queryKey: ["collection-officers", stage],
-    queryFn: () => collectionsApi.listOfficers(stage),
+    queryKey: ["collection-officers", team],
+    queryFn: () => collectionsApi.listOfficers(team),
     staleTime: 60_000,
     enabled: canManage,
   });

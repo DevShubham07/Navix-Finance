@@ -203,7 +203,7 @@ public class CustomerService {
         }
 
         // The recovery agency is an external organisation: its whole world is the LIVE recovery book
-        // (loans more than 7 days past due) — the Recovery Head all of it, a Recovery Executive the
+        // (the cases the Collection Head sent to Recovery) — the Recovery Head all of it, a Recovery Executive the
         // cases they hold. Nothing else counts (no ownership, decisions or closed loans), so a customer
         // drops out of reach the moment their loan closes.
         if (com.navix.common.collections.CollectionStage.isRecoveryRole(role)) {

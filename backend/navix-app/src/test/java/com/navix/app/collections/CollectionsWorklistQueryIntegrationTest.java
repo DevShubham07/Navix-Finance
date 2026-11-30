@@ -117,14 +117,16 @@ class CollectionsWorklistQueryIntegrationTest {
                 + " created_at, created_by) values (?, ?, ?, ?, ?, ?, now(), 'test')",
                 app, name, "ABCDE" + (1000 + customerId) + "F", "90000000" + customerId, employer, salary);
         if (officer != null) {
-            // `officer` is who OWNS the case in its loan's stage. From DPD 8 that is the recovery officer
-            // (CollectionStage); the collection slot then holds the OTHER officer as handoff history, which
-            // must never count as ownership — not in an executive's scope, the officer filter or search.
-            boolean recovery = CollectionStage.of(DPD.daysPastDue(due, TODAY)) == CollectionStage.RECOVERY;
+            // `officer` is who OWNS the case in its stage. A loan past DPD 7 here has been SENT to Recovery
+            // (V111) and allocated to `officer` as recovery officer; the collection slot then holds the OTHER
+            // officer, which must never count as stage ownership — not for a viewer outside both teams, the
+            // officer filter or search.
+            boolean recovery = CollectionStage.eligibleForRecovery(DPD.daysPastDue(due, TODAY));
             Long collectionOfficer = recovery ? (officer == meera ? ravi : meera) : officer;
-            jdbc.update("insert into collection_case (id, loan_id, assigned_officer_id, recovery_officer_id, created_at)"
-                    + " values (?, ?, ?, ?, now())",
-                    UUID.randomUUID(), loanId, collectionOfficer, recovery ? officer : null);
+            jdbc.update("insert into collection_case (id, loan_id, assigned_officer_id, recovery_officer_id,"
+                    + " sent_to_recovery_at, created_at) values (?, ?, ?, ?, ?, now())",
+                    UUID.randomUUID(), loanId, collectionOfficer, recovery ? officer : null,
+                    recovery ? java.sql.Timestamp.from(java.time.Instant.now()) : null);
         }
         String officerName = officer == null ? null : officer == meera ? "Meera Krishnan" : "Ravi Nair";
         seeded.add(new Seed(loanId, customerId, name, employer, principal, salary, due, status, officerName, officer));

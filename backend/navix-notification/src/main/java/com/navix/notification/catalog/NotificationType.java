@@ -18,6 +18,7 @@ import static com.navix.notification.catalog.RecipientPolicy.TO_BORROWER;
 import static com.navix.notification.catalog.RecipientPolicy.TO_STAGE_EXECUTIVES;
 import static com.navix.notification.catalog.RecipientPolicy.TO_STAGE_APPROVERS;
 import static com.navix.notification.catalog.RecipientPolicy.TO_STAGE_HEADS;
+import static com.navix.notification.catalog.RecipientPolicy.TO_RECOVERY_HEADS;
 import static com.navix.notification.catalog.RecipientPolicy.TO_CREDIT_HEADS;
 import static com.navix.notification.catalog.RecipientPolicy.TO_DISBURSEMENT_HEADS;
 import static com.navix.notification.catalog.RecipientPolicy.TO_CREDIT_TEAM;
@@ -129,9 +130,12 @@ public enum NotificationType {
     LOAN_NOC_ISSUED(REPAYMENT, Set.of(IN_APP, EMAIL), Set.of(TO_BORROWER)),
 
     // ---- COLLECTIONS ----
-    // The *_STAGE_* policies pick the Collection or the Recovery team from the loan's live stage
-    // (Recovery from DPD 8), so a recovery case never pings the Collection Head and vice versa.
+    // The *_STAGE_* policies follow the case's stage (Recovery once the Collection Head has sent it there,
+    // V111): a recovery case reaches both teams' Heads (collections keeps working it) and Admin decides
+    // its money; a collection case never pings the external recovery agency.
     COLLECTION_CASE_OPENED(COLLECTIONS, Set.of(IN_APP), Set.of(TO_STAGE_HEADS, TO_STAGE_EXECUTIVES)),
+    // The Collection Head sent a case to Recovery — new work in the Recovery Head's queue.
+    CASE_SENT_TO_RECOVERY(COLLECTIONS, Set.of(IN_APP), Set.of(TO_RECOVERY_HEADS)),
     SETTLEMENT_PROPOSED(COLLECTIONS, Set.of(IN_APP), Set.of(TO_STAGE_APPROVERS)),
     SETTLEMENT_APPROVED(COLLECTIONS, Set.of(IN_APP, SMS, WHATSAPP), Set.of(TO_BORROWER)),
     SETTLEMENT_REJECTED(COLLECTIONS, Set.of(IN_APP), Set.of(TO_STAFF_SUBJECT)),

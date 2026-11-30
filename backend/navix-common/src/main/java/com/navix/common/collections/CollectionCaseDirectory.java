@@ -48,16 +48,16 @@ public interface CollectionCaseDirectory {
     Set<Long> loanIdsAssignedTo(Long officerStaffId);
 
     /**
-     * The loan ids whose case {@code recoveryOfficerStaffId} holds as RECOVERY officer (the DPD 8+ owner,
-     * see {@link CollectionStage}). The recovery twin of {@link #loanIdsAssignedTo}.
+     * The loan ids whose case {@code recoveryOfficerStaffId} holds as RECOVERY officer on a case that
+     * is in Recovery ({@link CollectionStage}). The recovery twin of {@link #loanIdsAssignedTo}.
      */
     default Set<Long> loanIdsInRecoveryAssignedTo(Long recoveryOfficerStaffId) {
         return Set.of();
     }
 
     /**
-     * The recovery agency's book: LIVE loans (ACTIVE / OVERDUE / IN_COLLECTIONS) more than 7 days past due
-     * today (IST, {@link CollectionStage}). {@code recoveryOfficerStaffId} null = the whole book (the
+     * The recovery agency's book: LIVE loans (ACTIVE / OVERDUE / IN_COLLECTIONS) whose case the
+     * Collection Head has sent to Recovery ({@link CollectionStage}). {@code recoveryOfficerStaffId} null = the whole book (the
      * Recovery Head); else only loans whose case that officer holds. Closed loans are never in it.
      */
     default Set<Long> recoveryBookLoanIds(Long recoveryOfficerStaffId) {
@@ -74,6 +74,11 @@ public interface CollectionCaseDirectory {
      * awaiting the Collection Head or the Accountant. Such money is unreconciled, so it holds the
      * loan's NOC. Defaults to false so test doubles need not implement it.
      */
+    /** Whether the loan's case has been SENT to Recovery by the Collection Head (V111). */
+    default boolean inRecovery(Long loanId) {
+        return false;
+    }
+
     default boolean hasPendingPayment(Long loanId) {
         return false;
     }

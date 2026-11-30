@@ -318,6 +318,9 @@ public class NotificationTemplates {
         inApp(NotificationType.COLLECTION_CASE_OPENED, "New collections case",
                 "A collections case was opened on loan #{loanId}.");
 
+        inApp(NotificationType.CASE_SENT_TO_RECOVERY, "New recovery case",
+                "Loan #{loanId} ({dpd} days past due) was sent to Recovery — allocate it to a recovery executive.");
+
         inApp(NotificationType.SETTLEMENT_PROPOSED, "Settlement to approve",
                 "A settlement of {settlementAmount} was proposed on loan #{loanId} — your approval is needed.");
 

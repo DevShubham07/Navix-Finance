@@ -23,8 +23,8 @@ public enum RecipientPolicy {
     TO_RECOVERY_HEADS,
     TO_RECOVERY_EXECUTIVES,
     /**
-     * The Heads of the team that owns the loan's live stage: Recovery Heads when the context says the
-     * loan is in RECOVERY (DPD 8+, {@code CollectionStage}), else Collection Heads.
+     * The Heads working the loan's case: Collection Heads, plus Recovery Heads once the case was sent to
+     * RECOVERY ({@code CollectionStage}) — both teams work a recovery case.
      */
     TO_STAGE_HEADS,
     /** As {@link #TO_STAGE_HEADS}, for the stage's executives. */

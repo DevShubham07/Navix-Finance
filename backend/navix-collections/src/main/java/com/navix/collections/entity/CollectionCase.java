@@ -44,9 +44,9 @@ public class CollectionCase {
     private Long assignedOfficerId;
 
     /**
-     * The Recovery Executive who owns the case once the loan is in the RECOVERY stage (DPD 8+, see
-     * {@link com.navix.common.collections.CollectionStage}). Null = "Unallocated" in the Recovery Head's
-     * queue. {@link #assignedOfficerId} is untouched by the handoff, so collections history stays put.
+     * The Recovery Executive who works the case once it has been SENT to Recovery
+     * ({@link #sentToRecoveryAt}). Null on a recovery case = "Unallocated" in the Recovery Head's queue.
+     * {@link #assignedOfficerId} is untouched by the handover: the collection executive keeps working it.
      */
     @Column(name = "recovery_officer_id")
     private Long recoveryOfficerId;
@@ -55,11 +55,35 @@ public class CollectionCase {
     @Column(name = "recovery_assigned_at")
     private Instant recoveryAssignedAt;
 
+    /**
+     * When the Collection Head (or ADMIN) sent the case to Recovery (V111). Null = Collection stage. The
+     * stage is this flag, never the DPD: DPD 8+ only makes a case ELIGIBLE to be sent.
+     */
+    @Column(name = "sent_to_recovery_at")
+    private Instant sentToRecoveryAt;
+
+    /** Staff id that sent the case to Recovery. */
+    @Column(name = "sent_to_recovery_by")
+    private Long sentToRecoveryBy;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 
-    /** The officer who owns the case in {@code stage}: the collection or the recovery officer. */
-    public Long ownerFor(com.navix.common.collections.CollectionStage stage) {
-        return stage == com.navix.common.collections.CollectionStage.RECOVERY ? recoveryOfficerId : assignedOfficerId;
+    /** The case's stage: RECOVERY once sent there, else COLLECTION. */
+    public com.navix.common.collections.CollectionStage stage() {
+        return com.navix.common.collections.CollectionStage.of(sentToRecoveryAt != null);
+    }
+
+    /**
+     * The officer slot of {@code team}: the recovery officer for the Recovery team, else the collection
+     * officer. Both teams work a recovery case, each through its own slot.
+     */
+    public Long ownerFor(com.navix.common.collections.CollectionStage team) {
+        return team == com.navix.common.collections.CollectionStage.RECOVERY ? recoveryOfficerId : assignedOfficerId;
+    }
+
+    /** The officer shown as "the" owner to a viewer outside both teams: the recovery officer on a recovery case. */
+    public Long stageOwner() {
+        return sentToRecoveryAt != null && recoveryOfficerId != null ? recoveryOfficerId : assignedOfficerId;
     }
 }

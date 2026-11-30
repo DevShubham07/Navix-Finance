@@ -27,14 +27,15 @@ import { IconSquare, chartBox } from "../ui-bits";
 import { useDashQuery } from "../use-dash-query";
 
 /**
- * The Recovery dashboard — loans MORE THAN 7 DAYS past due (DPD 8+). The Admin overview's "Recovery
- * (DPD 8+)" tab, and the whole Dashboard for the Recovery Head / Recovery Executive views.
+ * The Recovery dashboard — the cases the Collection Head has SENT to Recovery (only loans more than 7 days
+ * past due can be sent). The Admin overview's "Recovery" tab, and the whole Dashboard for the Recovery Head /
+ * Recovery Executive views.
  *
  * Read top to bottom it answers, in order:
  *   1. What is in Recovery right now (the book, unallocated, NPA, what needs a call today)?
  *   2. What happened this period (recovered ₹, closed, new into recovery, waiting for approval)?
  *   3. Where the book sits by age, and how the money came in day by day.
- *   4. (Team views) How well Collections stops loans reaching Recovery — the handoff funnel.
+ *   4. (Team views) How many due loans Collections cured before handing over — the handover funnel.
  *   5. (Team views) Each recovery executive's book and period.
  *   6. The cases to act on first.
  *
@@ -192,7 +193,7 @@ export function RecoveryTab({ params }: DashTabProps) {
 
       {team && (
         <>
-          <SectionTitle>Collections → Recovery handoff</SectionTitle>
+          <SectionTitle>Collections → Recovery handover</SectionTitle>
           <FunnelCard d={d} loading={q.isLoading} />
           <SectionTitle>Recovery team</SectionTitle>
           <TeamCard d={d} loading={q.isLoading} />
@@ -205,13 +206,13 @@ export function RecoveryTab({ params }: DashTabProps) {
   );
 }
 
-/** States the handoff rule so nobody has to guess what "recovery" means on this page. */
+/** States the handover rule so nobody has to guess what "recovery" means on this page. */
 function RuleBanner({ start, scope, asOf }: { start: number; scope?: string; asOf?: string }) {
   return (
     <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-line bg-grey-50 px-3 py-2 text-xs text-ink">
       <span>
-        <strong className="text-error-700">Recovery</strong> = loans more than {start - 1} days past due (DPD {start}+).
-        Collections works upcoming and 1–{start - 1} DPD.
+        <strong className="text-error-700">Recovery</strong> = cases the Collection Head has sent to Recovery (only
+        loans more than {start - 1} days past due can be sent). Collections keeps working them; Admin decides their money.
       </span>
       {scope && <span className="text-muted">Showing: {scope}</span>}
       {asOf && <span className="text-muted">Book as of {fmtDayLong(asOf)}</span>}
@@ -265,7 +266,7 @@ function LadderCard({ d, loading }: { d?: DashRecovery; loading: boolean }) {
       accent={LADDER[2]}
       loading={loading}
       empty={!loading && empty}
-      emptyTitle="Nothing is more than 7 days past due."
+      emptyTitle="No cases have been sent to Recovery."
     >
       <div className={chartBox}>
         <ResponsiveContainer width="100%" height="100%">
@@ -344,16 +345,16 @@ function RecoveredCard({ d, loading }: { d?: DashRecovery; loading: boolean }) {
 function FlowCard({ d, loading, team }: { d?: DashRecovery; loading: boolean; team: boolean }) {
   const rows = d?.trend ?? [];
   const any = rows.some((r) => r.entered > 0 || r.closed > 0);
-  const inLabel = team ? "Entered recovery" : "Assigned to you";
+  const inLabel = team ? "Sent to Recovery" : "Assigned to you";
   return (
     <ChartCard
       title={team ? "Into vs out of recovery" : "Your cases in vs closed"}
       subtitle={
         team
-          ? "Loans reaching DPD 8 unpaid each day, against loans closed out of recovery"
+          ? "Cases sent to Recovery each day, against recovery loans closed"
           : "Recovery cases put on your desk each day, against your cases closed"
       }
-      info="Orange: loans that crossed into recovery (team views) or were assigned to you (executive view). Blue: recovery loans fully closed that day. When orange runs above blue the book grows."
+      info="Orange: cases the Collection Head sent to Recovery (team views) or that were assigned to you (executive view). Blue: recovery loans fully closed that day. When orange runs above blue the book grows."
       accent={NAVY}
       loading={loading}
       empty={!loading && !any}
@@ -387,9 +388,9 @@ function FunnelCard({ d, loading }: { d?: DashRecovery; loading: boolean }) {
   const steps = f
     ? [
         { label: "Paid by the due date", n: f.paidOnTime, p: f.paidOnTimePaise, color: TONE_SOLID.emerald, indent: false },
-        { label: "Cured by Collections (paid at 1–7 DPD)", n: f.curedInCollections, p: f.curedPaise, color: TONE_SOLID.teal, indent: false },
-        { label: "Still with Collections (1–7 DPD today)", n: f.inCollections, p: f.inCollectionsPaise, color: TONE_SOLID.sky, indent: false },
-        { label: "Reached Recovery (DPD 8+)", n: f.reachedRecovery, p: f.reachedPaise, color: TONE_SOLID.red, indent: false },
+        { label: "Cured by Collections (paid late, never sent to Recovery)", n: f.curedInCollections, p: f.curedPaise, color: TONE_SOLID.teal, indent: false },
+        { label: "Still with Collections (overdue, not sent)", n: f.inCollections, p: f.inCollectionsPaise, color: TONE_SOLID.sky, indent: false },
+        { label: "Sent to Recovery", n: f.reachedRecovery, p: f.reachedPaise, color: TONE_SOLID.red, indent: false },
         { label: "… recovered and closed", n: f.recoveredClosed, p: f.recoveredClosedPaise, color: TONE_SOLID.blue, indent: true },
         { label: "… still open in Recovery", n: f.stillInRecovery, p: f.stillPaise, color: TONE_SOLID.navy, indent: true },
       ]
@@ -398,7 +399,7 @@ function FunnelCard({ d, loading }: { d?: DashRecovery; loading: boolean }) {
     <ChartCard
       title="Where the loans due this period ended up"
       subtitle={f ? `${nf(f.due)} loans fell due (${paiseToINR(f.duePaise)} principal) between the period start and today` : undefined}
-      info="Loans whose due date falls in the period (up to today), followed through: paid on time, cured by Collections within 7 days, still inside 1–7 DPD, or handed to Recovery at DPD 8. Amounts are principal."
+      info="Loans whose due date falls in the period (up to today), followed through: paid on time, cured by Collections without being sent on, still overdue with Collections, or sent to Recovery by the Collection Head. Amounts are principal."
       accent={NAVY}
       loading={loading}
       empty={!loading && (!f || f.due === 0)}
@@ -423,13 +424,13 @@ function FunnelCard({ d, loading }: { d?: DashRecovery; loading: boolean }) {
             <RateTile
               label="Collections cure rate"
               ratio={cureRate}
-              hint="Of loans already decided (past DPD 7 or closed), the share paid on time or within 7 days."
+              hint="Of loans already decided (closed, or sent to Recovery), the share Collections closed itself."
               color={TEXT.good}
             />
             <RateTile
               label="Roll rate into Recovery"
               ratio={rollRate}
-              hint="Of the same loans, the share that reached DPD 8 unpaid. Lower is better."
+              hint="Of the same loans, the share the Collection Head sent to Recovery. Lower is better."
               color={TEXT.bad}
             />
           </div>

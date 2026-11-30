@@ -134,7 +134,7 @@ backend/                       Spring Boot, Maven multi-module (com.navix)
   navix-onboarding/, navix-kyc/ legacy; their routes are denyAll in SecurityConfig — do not build on them
   navix-app/                   ★ the only bootable module: auth, SecurityConfig, JwtAuthFilter, schedulers,
                                dashboard, reports, search, skip trace, BSA, provider workbench, Flyway
-    src/main/resources/db/migration/   V1..V109 (the real schema)
+    src/main/resources/db/migration/   V1..V111 (the real schema)
   (navix-disbursement/ is a dead directory — only a stale target/, not in the pom)
 frontend/src/
   app/(marketing)/             public site — raw-HTML pages from _content/*.ts + marketing-scripts.tsx
@@ -235,24 +235,30 @@ Every newly disbursed loan is auto-assigned to a collections officer (`Collectio
 account routes to `DISBURSEMENT_PENDING` — unless `digio-mandate` is on and the customer holds no
 usable UMRN, in which case the registered mandate hands the file off. A sanction never expires.
 
-**Collection → Recovery handoff (V108).** An overdue loan's stage is computed on read from DPD
-(`navix-common` `CollectionStage`, mirrored in `frontend/src/lib/collections/stage.ts`, threshold
-`RECOVERY_START_DPD = 8`): upcoming + DPD 1–7 = **Collection** (Collection Head/Executive), DPD 8+ =
-**Recovery** (Recovery Head/Executive). One `collection_case` spans both: `assigned_officer_id` is the
-collection officer, `recovery_officer_id` the recovery one (null = the Recovery Head's "Unallocated"
-queue). Every case action (open, assign, interaction, settlement propose/approve/reject, field payment
-raise/approve/reject, manual debit/cancel) refuses the other team's stage with `RECOVERY_STAGE` /
-`COLLECTION_STAGE`; ADMIN acts on both. Collections keeps READ access to handed-off cases. Recovery
-roles' lists (worklist, settlements, payments, officers) are pinned to DPD 8+ server-side. **Money on a
-recovery-stage loan is never the agency's call** (`CollectionsService.assertMayApprove`,
-`RECOVERY_ADMIN_APPROVAL`): settlements are approved/rejected and settlement payments released by
-**ADMIN** (Settlements page, `recovery:approve`); every other payment goes straight to the Accountant (or
-ADMIN) to verify. Collection notifications use the `TO_STAGE_*` policies (`TO_STAGE_APPROVERS` = Collection
-Heads, or ADMINs on a recovery loan) so they reach the right desk. The **Recovery dashboard**
-(`GET /api/dashboard/recovery`, `RecoveryDashboardService`) is the Admin overview's "Recovery (DPD 8+)"
-tab and the Recovery roles' Dashboard: book/unallocated/NPA, recovered ₹ (payments made at DPD 8+),
-closed from recovery, new into recovery, the Collections→Recovery funnel, per-executive table and an
-act-first list.
+**Collection → Recovery handover (V108, manual since V111).** Nothing moves to Recovery by itself. The
+stage is **stored** on the case (`collection_case.sent_to_recovery_at`; `navix-common` `CollectionStage`,
+mirrored in `frontend/src/lib/collections/stage.ts`): every case is **Collection** until the **Collection
+Head (or ADMIN) sends it to Recovery** — `POST /api/collections/recovery/send {loanIds, note}` (DPD register
+bulk action, or the Customer 360 Collections tab). Only a LIVE loan **more than 7 days past due**
+(`RECOVERY_START_DPD = 8`) can be sent; others come back in `skipped` (`NOT_ELIGIBLE_FOR_RECOVERY`,
+`LOAN_NOT_LIVE`, `ALREADY_IN_RECOVERY`). The Collection Head/ADMIN can **recall** a case with a reason
+(`POST /api/collections/cases/{id}/recall`; the agency loses reach at once). Every send/recall is appended
+to `collection_stage_event` (`GET …/cases/{id}/stage-history`). V111 kept in Recovery only the cases the
+agency already held (a recovery officer set); the rest went back to Collections. One `collection_case`, two
+officer slots: `assigned_officer_id` = collection officer, `recovery_officer_id` = recovery officer (null =
+the Recovery Head's "Unallocated"; cleared on send and on recall). **Collections keeps working a case after
+sending it** — Collection Head/Executive act on both stages through their own slot (each Head assigns its own
+team; ADMIN's slot follows the officer's role). The agency acts only on sent cases (`COLLECTION_STAGE`
+otherwise) and its lists (worklist, settlements, payments, officers) are pinned to them server-side. **Money
+on a recovery-stage loan is never the agency's call** (`CollectionsService.assertMayApprove`,
+`RECOVERY_ADMIN_APPROVAL`): settlements are approved/rejected and settlement payments released by **ADMIN**
+(Settlements page, `recovery:approve`) — not the Collection Head either; every other payment goes straight to
+the Accountant (or ADMIN). A send notifies the Recovery Heads (`CASE_SENT_TO_RECOVERY`); the `TO_STAGE_*`
+policies reach both Heads on a recovery case and `TO_STAGE_APPROVERS` = Collection Heads, or ADMINs on a
+recovery case. The **Recovery dashboard** (`GET /api/dashboard/recovery`, `RecoveryDashboardService`) is the
+Admin overview's "Recovery" tab and the Recovery roles' Dashboard: book/unallocated/NPA, recovered ₹ (paid on
+or after the day the case was sent), closed while in recovery, sent per day, the handover funnel,
+per-executive table and an act-first list.
 
 **Repay → close.** Manual payments go `PENDING_VERIFICATION` → Accountant **verify / reject**. A
 **PayU** payment and a **NACH** debit are recorded `VERIFIED` in one step (gateway- or
@@ -400,7 +406,7 @@ Seam: `frontend/src/lib/api/live-journey.ts`. The borrower can only call borrowe
 | `ACCOUNTANT` | verify / reject repayments; resolve PayU review rows; transactions ledger |
 | `COLLECTION_HEAD` | assign cases, approve/reject settlements and field payments, Loans register, skip trace, mandates console |
 | `COLLECTION_EXECUTIVE` | only their own cases (`CASE_NOT_ASSIGNED` otherwise): interactions, payments, settlement proposals, manual debit |
-| `RECOVERY_HEAD` | **external recovery agency** (one agency) working the **Recovery stage** (loans **more than 7 days past due, DPD 8+**): assigns recovery cases, proposes settlements, **creates / invites / enables / disables its own Recovery Executives** (Staff → Recovery team; `StaffService`/`InviteService` allow that role only; the agency never sees invite tokens, and a Recovery Executive invite is refused — at issue and again at accept — for any address that already has a staff account, any letter case, so it can never rewrite an existing account). Never approves money. Dashboard = the Recovery dashboard |
+| `RECOVERY_HEAD` | **external recovery agency** (one agency) working the cases the **Collection Head sends to Recovery** (only loans **more than 7 days past due, DPD 8+** can be sent): assigns recovery cases, proposes settlements, **creates / invites / enables / disables its own Recovery Executives** (Staff → Recovery team; `StaffService`/`InviteService` allow that role only; the agency never sees invite tokens, and a Recovery Executive invite is refused — at issue and again at accept — for any address that already has a staff account, any letter case, so it can never rewrite an existing account). Never approves money. Dashboard = the Recovery dashboard |
 | `RECOVERY_EXECUTIVE` | the agency's field staff: only the recovery cases they hold as recovery officer |
 | `TELECALLER` | lead list + call logs + remarks; no lifecycle authority |
 | `DSA` | external agent: own leads only; 3.5% of net disbursed on the lead's first loan, payable once repaid |
@@ -413,7 +419,7 @@ Seam: `frontend/src/lib/api/live-journey.ts`. The borrower can only call borrowe
 > `/api/staff/invites` (team management) — everything else is `403 AGENCY_FORBIDDEN`, and a few
 > whole-book paths inside those areas are denied too (credit queue, stats, customer export, collection
 > handover, PayU review). Inside, data is the **live recovery book** (`CollectionCaseDirectory.recoveryBook*`:
-> ACTIVE/OVERDUE/IN_COLLECTIONS loans at DPD 8+; a Recovery Executive only their cases): `CustomerService.scope`,
+> ACTIVE/OVERDUE/IN_COLLECTIONS loans whose case was sent to Recovery; a Recovery Executive only their cases): `CustomerService.scope`,
 > `RepaymentService.requireReadableLoan`, `CollectionsService.requireAgencyReach`, and the settlements /
 > payments lists (live loans only). A customer drops out of reach when the loan closes. Writes inside
 > `/api/customers`, `/api/applications` and `/api/loan` are deny-by-default for the agency (only a remark or
@@ -571,7 +577,7 @@ capped at 27 days + 5 penalty days (₹1,000) → ₹13,700. Prepaid on 2026-06-
 
 ## 10. Data model & migrations
 
-Flyway migrations live in **`backend/navix-app/src/main/resources/db/migration/`** — **V1..V109**,
+Flyway migrations live in **`backend/navix-app/src/main/resources/db/migration/`** — **V1..V111**,
 contiguous, applied on boot. Each file's header comment explains *why*; the index is
 [`docs/MIGRATIONS.md`](docs/MIGRATIONS.md).
 

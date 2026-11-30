@@ -554,7 +554,7 @@ public class RepaymentService {
 
     /**
      * The external recovery agency (real role RECOVERY_*) reads a loan only while it is in its book:
-     * LIVE and more than 7 days past due — for a Recovery Executive, also held by them. Anything else
+     * LIVE and sent to Recovery by the Collection Head — for a Recovery Executive, also held by them. Anything else
      * reads as not found. Field-injected so the hand-built test fixtures keep their constructor.
      */
     private void requireInRecoveryBookIfAgency(Loan loan) {

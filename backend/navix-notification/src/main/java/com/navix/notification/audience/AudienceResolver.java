@@ -63,12 +63,22 @@ public class AudienceResolver {
             case TO_COLLECTION_EXECUTIVES -> staff.contactsByRole("COLLECTION_EXECUTIVE");
             case TO_RECOVERY_HEADS -> staff.contactsByRole("RECOVERY_HEAD");
             case TO_RECOVERY_EXECUTIVES -> staff.contactsByRole("RECOVERY_EXECUTIVE");
-            case TO_STAGE_HEADS -> staff.contactsByRole(ctx.recoveryStage() ? "RECOVERY_HEAD" : "COLLECTION_HEAD");
+            // A recovery case is worked by both teams (V111): both Heads hear about it.
+            case TO_STAGE_HEADS -> ctx.recoveryStage()
+                    ? concat(staff.contactsByRole("COLLECTION_HEAD"), staff.contactsByRole("RECOVERY_HEAD"))
+                    : staff.contactsByRole("COLLECTION_HEAD");
             case TO_STAGE_APPROVERS -> staff.contactsByRole(ctx.recoveryStage() ? "ADMIN" : "COLLECTION_HEAD");
-            case TO_STAGE_EXECUTIVES -> staff.contactsByRole(
-                    ctx.recoveryStage() ? "RECOVERY_EXECUTIVE" : "COLLECTION_EXECUTIVE");
+            case TO_STAGE_EXECUTIVES -> ctx.recoveryStage()
+                    ? concat(staff.contactsByRole("COLLECTION_EXECUTIVE"), staff.contactsByRole("RECOVERY_EXECUTIVE"))
+                    : staff.contactsByRole("COLLECTION_EXECUTIVE");
             case TO_ADMINS -> staff.contactsByRole("ADMIN");
         };
+    }
+
+    private static List<ContactInfo> concat(List<ContactInfo> a, List<ContactInfo> b) {
+        List<ContactInfo> out = new java.util.ArrayList<>(a);
+        out.addAll(b);
+        return out;
     }
 
     private List<ContactInfo> staffOne(Long staffId) {

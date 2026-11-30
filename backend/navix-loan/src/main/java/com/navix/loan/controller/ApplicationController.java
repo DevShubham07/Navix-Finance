@@ -643,10 +643,10 @@ public class ApplicationController {
     }
 
     /**
-     * The WRITE twin of {@link #assertMandateVisible}: also refuses a Collection/Recovery desk role acting on
-     * the other team's stage ({@code RECOVERY_STAGE} / {@code COLLECTION_STAGE}) — the same rule settlements,
-     * payments and debits enforce. Collections keeps read access to a handed-off loan, not its mandate actions.
-     * A file with no loan yet (pre-disbursal) is DPD 0, i.e. the Collection stage. Other roles pass.
+     * The WRITE twin of {@link #assertMandateVisible}: also refuses the recovery agency on a file whose case
+     * has not been sent to Recovery ({@code COLLECTION_STAGE}) — the rule settlements, payments and debits
+     * enforce. (The mandate action role lists exclude the agency anyway.) The collections team acts on
+     * either stage. A file with no loan yet is the Collection stage. Other roles pass.
      */
     private void assertMandateActionable(Long id) {
         assertMandateVisible(id);
@@ -655,11 +655,9 @@ public class ApplicationController {
             return;
         }
         Long loanId = flow.loanIdOf(id);
-        java.time.LocalDate due = loanId == null ? null
-                : loanRepository.findById(loanId).map(com.navix.loan.entity.Loan::getDueDate).orElse(null);
-        java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"));
-        int dpd = due == null || !today.isAfter(due) ? 0 : (int) java.time.temporal.ChronoUnit.DAYS.between(due, today);
-        com.navix.common.collections.CollectionStage.requireActionable(role, dpd);
+        boolean inRecovery = loanId != null && collectionCaseDirectory.inRecovery(loanId);
+        com.navix.common.collections.CollectionStage.requireActionable(role,
+                com.navix.common.collections.CollectionStage.of(inRecovery));
     }
 
     public record ChangeMandateAccountRequest(String accountNumber, String ifsc, String notes) {

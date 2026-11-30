@@ -60,7 +60,7 @@ export default function RecoveryTeamPage() {
     <div>
       <PageHeader
         title="Recovery team"
-        subtitle="Your Recovery Executives. Each one sees only the recovery customers (loans more than 7 days past due) whose cases you assign them — never the rest of the customer database, and a customer drops out once their loan closes."
+        subtitle="Your Recovery Executives. Each one sees only the recovery customers (cases the Collection Head sent to Recovery) whose cases you assign them — never the rest of the customer database, and a customer drops out once their loan closes."
       >
         <button
           onClick={refresh}

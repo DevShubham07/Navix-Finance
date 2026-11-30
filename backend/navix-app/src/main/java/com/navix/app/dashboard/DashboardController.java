@@ -45,7 +45,7 @@ public class DashboardController {
     private final RecoveryDashboardService recovery;
 
     /**
-     * The Recovery dashboard — loans more than 7 days past due (DPD 8+). Views ADMIN, RECOVERY_HEAD and
+     * The Recovery dashboard — the cases the Collection Head has sent to Recovery. Views ADMIN, RECOVERY_HEAD and
      * RECOVERY_EXECUTIVE (the last scoped to the officer's own cases).
      */
     @GetMapping("/recovery")

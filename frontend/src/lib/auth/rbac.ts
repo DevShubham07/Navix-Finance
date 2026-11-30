@@ -15,7 +15,7 @@ export const STAFF_ROLES = [
   "ACCOUNTANT",
   "COLLECTION_HEAD",
   "COLLECTION_EXECUTIVE",
-  // Recovery: the Collection desk's twin for loans MORE THAN 7 DAYS past due (DPD 8+). Same screens and
+  // Recovery: the external agency working the cases the Collection Head SENDS to Recovery. Same screens and
   // powers as the Collection Head / Executive, applied to the recovery stage only — see
   // lib/collections/stage.ts and the backend CollectionStage.
   "RECOVERY_HEAD",
@@ -121,10 +121,10 @@ export type Permission =
   // Send approved SMS / WhatsApp templates to customers and read the send log. ADMIN only (backend
   // CustomerMessageController is requireRole("ADMIN")); shown only in the Admin working role.
   | "message:send"
-  // The Recovery dashboard (loans more than 7 days past due) as a page of its own. ADMIN only — a
+  // The Recovery dashboard (cases sent to Recovery) as a page of its own. ADMIN only — a
   // Recovery Head / Executive gets it as their Dashboard view instead.
   | "recovery:dashboard"
-  // Approve / reject settlements and release settlement payments on RECOVERY-stage loans (DPD 8+).
+  // Approve / reject settlements and release settlement payments on RECOVERY-stage loans (sent to Recovery).
   // ADMIN only: the recovery agency is external and never signs off the company's money
   // (backend CollectionsService.assertMayApprove → RECOVERY_ADMIN_APPROVAL).
   | "recovery:approve"
@@ -318,8 +318,8 @@ export const ROLE_META: Record<StaffRole, { purpose: string }> = {
   ACCOUNTANT: { purpose: "Verify repayments and payments" },
   COLLECTION_HEAD: { purpose: "Assign cases and approve settlements" },
   COLLECTION_EXECUTIVE: { purpose: "Work your collection cases (up to 7 days past due)" },
-  RECOVERY_HEAD: { purpose: "Run your recovery team on loans more than 7 days past due" },
-  RECOVERY_EXECUTIVE: { purpose: "Work your recovery cases (more than 7 days past due)" },
+  RECOVERY_HEAD: { purpose: "Run your recovery team on the cases sent to Recovery" },
+  RECOVERY_EXECUTIVE: { purpose: "Work the recovery cases allocated to you" },
   TELECALLER: { purpose: "Call leads and log outcomes" },
   DSA: { purpose: "Your leads and earnings" },
   ADMIN: { purpose: "Staff, settings and company-wide oversight" },

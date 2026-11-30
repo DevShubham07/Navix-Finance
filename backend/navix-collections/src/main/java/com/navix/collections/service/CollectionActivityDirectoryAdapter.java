@@ -147,8 +147,8 @@ public class CollectionActivityDirectoryAdapter implements CollectionActivityDir
         }
 
         // Live, not windowed: what is on their desk right now, minus cases whose loan has settled.
-        // A case is on the desk of whoever owns it in its loan's LIVE stage: the collection officer up to
-        // DPD 7, the recovery officer from DPD 8 (CollectionStage) — so a handed-off case moves desks.
+        // A case is on the desk of each officer working it: its collection officer always (collections keeps
+        // working a case sent to Recovery, V111) and its recovery officer once it is in Recovery.
         // The two reads can return the same case (one officer in both slots); keep each case once.
         java.util.Set<CollectionCase> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
         List<CollectionCase> cases = new java.util.ArrayList<>();
@@ -164,17 +164,18 @@ public class CollectionActivityDirectoryAdapter implements CollectionActivityDir
         if (!cases.isEmpty()) {
             Map<Long, LoanSummary> loans = loanDirectory.findLoans(
                     cases.stream().map(CollectionCase::getLoanId).filter(Objects::nonNull).distinct().toList());
-            java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"));
             for (CollectionCase c : cases) {
                 LoanSummary loan = loans.get(c.getLoanId());
                 if (loan != null && loan.status() != null && TERMINAL_LOAN_STATUSES.contains(loan.status())) {
                     continue;
                 }
-                int dpd = loan == null || loan.dueDate() == null || !today.isAfter(loan.dueDate()) ? 0
-                        : (int) java.time.temporal.ChronoUnit.DAYS.between(loan.dueDate(), today);
-                Long owner = c.ownerFor(com.navix.common.collections.CollectionStage.of(dpd));
-                if (owner != null && staffIds.contains(owner)) {
-                    tallies.computeIfAbsent(owner, id -> new Tally()).casesNow++;
+                java.util.Set<Long> owners = new java.util.HashSet<>();
+                if (c.getAssignedOfficerId() != null) owners.add(c.getAssignedOfficerId());
+                if (c.getSentToRecoveryAt() != null && c.getRecoveryOfficerId() != null) owners.add(c.getRecoveryOfficerId());
+                for (Long owner : owners) {
+                    if (staffIds.contains(owner)) {
+                        tallies.computeIfAbsent(owner, id -> new Tally()).casesNow++;
+                    }
                 }
             }
         }

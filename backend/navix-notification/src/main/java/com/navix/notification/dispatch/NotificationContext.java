@@ -64,7 +64,7 @@ public record NotificationContext(
         public Builder explicitStaffSubject(ContactInfo v) { this.explicitStaffSubject = v; return this; }
         public Builder actorId(String v) { this.actorId = v; return this; }
         public Builder actorRole(String v) { this.actorRole = v; return this; }
-        /** The loan is in the RECOVERY stage (DPD 8+): the *_STAGE_* policies resolve to the Recovery team. */
+        /** The loan's case was sent to RECOVERY by the Collection Head: the *_STAGE_* policies resolve to the Recovery team. */
         public Builder recoveryStage(boolean v) { this.recoveryStage = v; return this; }
         public Builder attachments(List<EmailAttachment> v) { this.attachments = v == null ? List.of() : v; return this; }
 

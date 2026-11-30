@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 import com.navix.collections.dto.CollectionsDtos.CaseDetailView;
 import com.navix.collections.entity.CollectionCase;
 import com.navix.collections.repository.CollectionCaseRepository;
+import com.navix.collections.repository.CollectionStageEventRepository;
 import com.navix.collections.repository.InteractionLogRepository;
 import com.navix.common.collections.CollectionStage;
 import com.navix.common.exception.BusinessException;
@@ -22,6 +23,7 @@ import com.navix.common.staff.StaffSummary;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -33,8 +35,9 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 /**
- * The Collection → Recovery handoff: a loan more than 7 days past due (DPD 8+) is the Recovery team's.
- * Collections keeps read access to it; only the stage's own team (or ADMIN) acts.
+ * The Collection → Recovery handover (V111): nothing goes to Recovery by itself — the Collection Head (or
+ * ADMIN) sends a case there, and only once its loan is more than 7 days past due. The collections team keeps
+ * working a case it has sent; the external agency reaches only cases that were sent.
  */
 @ExtendWith(MockitoExtension.class)
 class RecoveryStageTest {
@@ -48,14 +51,17 @@ class RecoveryStageTest {
     @Mock private com.navix.common.loan.ApplicationActorDirectory applicationActorDirectory;
     @Mock private com.navix.common.loan.CustomerTrustDirectory customerTrustDirectory;
     @Mock private CollectionsWorklistQuery worklistQuery;
+    @Mock private CollectionStageEventRepository stageEvents;
 
     private CollectionsService service;
     private final UUID caseId = UUID.randomUUID();
+    private final List<Object> published = new java.util.ArrayList<>();
 
     @BeforeEach
     void setUp() {
         service = new CollectionsService(caseRepository, interactionRepository, loanDirectory, staffDirectory,
-                new DpdCalculator(), applicationActorDirectory, customerTrustDirectory, event -> {}, worklistQuery);
+                new DpdCalculator(), applicationActorDirectory, customerTrustDirectory, published::add, worklistQuery);
+        service.setStageEvents(stageEvents);
     }
 
     @AfterEach
@@ -67,73 +73,191 @@ class RecoveryStageTest {
         ActorContext.set(new CurrentActor(id, role, role));
     }
 
-    /** A case on loan 2 whose loan is {@code dpd} days past due today (IST), held by collection officer 9. */
-    private CollectionCase caseAtDpd(int dpd) {
+    private static LoanSummary loan(long id, String status, int dpd) {
+        LocalDate due = LocalDate.now(IST).minusDays(dpd);
+        return new LoanSummary(id, 7L, 1L, status, 800_000L, 705_600L, 1_040_000L, 1_040_000L, due.minusDays(27), due,
+                "Asha Verma", "ABXXXXX34F", "9876543210", "Acme Corp", "SALARIED", 3_200_000L, "HDFC", false);
+    }
+
+    /** A case on loan 2, {@code dpd} days past due, held by collection officer 9; sent to Recovery or not. */
+    private CollectionCase caseAt(int dpd, boolean sent) {
         CollectionCase c = new CollectionCase();
         c.setId(caseId);
         c.setLoanId(2L);
         c.setAssignedOfficerId(9L);
+        if (sent) c.setSentToRecoveryAt(java.time.Instant.now());
         when(caseRepository.findById(caseId)).thenReturn(Optional.of(c));
-        LocalDate due = LocalDate.now(IST).minusDays(dpd);
-        when(loanDirectory.findLoan(2L)).thenReturn(Optional.of(new LoanSummary(2L, 7L, 1L, "OVERDUE",
-                800_000L, 705_600L, 1_040_000L, 1_040_000L, due.minusDays(27), due,
-                "Asha Verma", "ABXXXXX34F", "9876543210", "Acme Corp", "SALARIED", 3_200_000L, "HDFC", false)));
+        org.mockito.Mockito.lenient().when(loanDirectory.findLoan(2L)).thenReturn(Optional.of(loan(2L, "OVERDUE", dpd)));
         return c;
     }
 
     @Test
-    void theRuleIsMoreThanSevenDaysPastDue() {
+    void theStageIsTheHandoverNotTheDpd() {
         assertThat(CollectionStage.RECOVERY_START_DPD).isEqualTo(8);
-        assertThat(CollectionStage.of(0)).isEqualTo(CollectionStage.COLLECTION);
-        assertThat(CollectionStage.of(7)).isEqualTo(CollectionStage.COLLECTION);
-        assertThat(CollectionStage.of(8)).isEqualTo(CollectionStage.RECOVERY);
-        assertThat(CollectionStage.RECOVERY.actionableBy("ADMIN")).isTrue();
-        assertThat(CollectionStage.RECOVERY.actionableBy("COLLECTION_HEAD")).isFalse();
+        assertThat(CollectionStage.of(false)).isEqualTo(CollectionStage.COLLECTION);
+        assertThat(CollectionStage.of(true)).isEqualTo(CollectionStage.RECOVERY);
+        assertThat(CollectionStage.eligibleForRecovery(7)).isFalse();
+        assertThat(CollectionStage.eligibleForRecovery(8)).isTrue();
+        // Collections acts on both stages; the agency only on Recovery.
+        assertThat(CollectionStage.RECOVERY.actionableBy("COLLECTION_HEAD")).isTrue();
+        assertThat(CollectionStage.RECOVERY.actionableBy("COLLECTION_EXECUTIVE")).isTrue();
         assertThat(CollectionStage.COLLECTION.actionableBy("RECOVERY_EXECUTIVE")).isFalse();
-        // Non-desk roles are decided by their own guards, not by the stage.
+        assertThat(CollectionStage.COLLECTION.actionableBy("RECOVERY_HEAD")).isFalse();
+        assertThat(CollectionStage.RECOVERY.actionableBy("RECOVERY_HEAD")).isTrue();
+        assertThat(CollectionStage.RECOVERY.actionableBy("ADMIN")).isTrue();
         assertThat(CollectionStage.RECOVERY.actionableBy("ACCOUNTANT")).isTrue();
     }
 
     @Test
-    void aCollectionHeadCannotAssignARecoveryStageCase() {
+    void aLoanFarPastDueStaysWithCollectionsUntilItIsSent() {
+        CollectionCase c = caseAt(45, false);
+        assertThat(c.stage()).isEqualTo(CollectionStage.COLLECTION);
+        // The agency cannot reach it at all.
+        as("15", "RECOVERY_HEAD");
+        assertThatThrownBy(() -> service.getCaseDetail(caseId))
+                .isInstanceOf(com.navix.common.exception.ResourceNotFoundException.class);
+    }
+
+    @Test
+    void theCollectionHeadSendsAnEligibleLoanAndTheRecoveryHeadIsTold() {
         as("100", "COLLECTION_HEAD");
-        caseAtDpd(8);
-        assertThatThrownBy(() -> service.assignOfficer(caseId, 9L))
-                .isInstanceOf(BusinessException.class)
-                .hasFieldOrPropertyWithValue("code", "RECOVERY_STAGE");
+        CollectionCase c = new CollectionCase();
+        c.setId(caseId);
+        c.setLoanId(2L);
+        c.setAssignedOfficerId(9L);
+        when(loanDirectory.findLoans(List.of(2L))).thenReturn(Map.of(2L, loan(2L, "OVERDUE", 12)));
+        when(caseRepository.findFirstByLoanIdOrderByCreatedAtDesc(2L)).thenReturn(Optional.of(c));
+        when(caseRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+
+        var result = service.sendToRecovery(List.of(2L), "Unreachable for a week");
+
+        assertThat(result.sent()).containsExactly(2L);
+        assertThat(result.skipped()).isEmpty();
+        assertThat(c.getSentToRecoveryAt()).isNotNull();
+        assertThat(c.getSentToRecoveryBy()).isEqualTo(100L);
+        assertThat(c.getAssignedOfficerId()).isEqualTo(9L); // the collection officer keeps the case
+        assertThat(c.getRecoveryOfficerId()).isNull();      // the Recovery Head's "Unallocated"
+        ArgumentCaptor<com.navix.collections.entity.CollectionStageEvent> ev =
+                ArgumentCaptor.forClass(com.navix.collections.entity.CollectionStageEvent.class);
+        verify(stageEvents).save(ev.capture());
+        assertThat(ev.getValue().getAction()).isEqualTo("SENT_TO_RECOVERY");
+        assertThat(ev.getValue().getDpd()).isEqualTo(12);
+        assertThat(ev.getValue().getNote()).isEqualTo("Unreachable for a week");
+        assertThat(published).anyMatch(e -> e instanceof com.navix.common.notification.event.CaseSentToRecoveryEvent);
+    }
+
+    @Test
+    void onlyLiveLoansMoreThanSevenDaysPastDueCanBeSent() {
+        as("100", "COLLECTION_HEAD");
+        CollectionCase sent = new CollectionCase();
+        sent.setLoanId(4L);
+        sent.setSentToRecoveryAt(java.time.Instant.now());
+        when(loanDirectory.findLoans(List.of(1L, 3L, 4L, 5L))).thenReturn(Map.of(
+                1L, loan(1L, "OVERDUE", 7), 3L, loan(3L, "CLOSED", 40), 4L, loan(4L, "OVERDUE", 20)));
+        when(caseRepository.findFirstByLoanIdOrderByCreatedAtDesc(4L)).thenReturn(Optional.of(sent));
+
+        var result = service.sendToRecovery(List.of(1L, 3L, 4L, 5L), null);
+
+        assertThat(result.sent()).isEmpty();
+        assertThat(result.skipped()).extracting(s -> s.loanId() + ":" + s.code()).containsExactly(
+                "1:NOT_ELIGIBLE_FOR_RECOVERY", "3:LOAN_NOT_LIVE", "4:ALREADY_IN_RECOVERY", "5:LOAN_NOT_FOUND");
+        verify(stageEvents, never()).save(any());
+    }
+
+    @Test
+    void neitherTheCollectionExecutiveNorTheAgencySendsToRecovery() {
+        for (String role : new String[] {"COLLECTION_EXECUTIVE", "RECOVERY_HEAD", "RECOVERY_EXECUTIVE", "ACCOUNTANT"}) {
+            as("9", role);
+            assertThatThrownBy(() -> service.sendToRecovery(List.of(2L), null))
+                    .as(role).isInstanceOf(BusinessException.class)
+                    .hasFieldOrPropertyWithValue("code", "FORBIDDEN_ROLE");
+            assertThatThrownBy(() -> service.recallFromRecovery(caseId, "x"))
+                    .as(role).isInstanceOf(BusinessException.class)
+                    .hasFieldOrPropertyWithValue("code", "FORBIDDEN_ROLE");
+        }
+    }
+
+    @Test
+    void recallTakesTheCaseOutOfTheAgencysReachAndNeedsAReason() {
+        CollectionCase c = caseAt(20, true);
+        c.setRecoveryOfficerId(16L);
+        as("100", "COLLECTION_HEAD");
+        assertThatThrownBy(() -> service.recallFromRecovery(caseId, "  "))
+                .isInstanceOf(BusinessException.class).hasFieldOrPropertyWithValue("code", "REASON_REQUIRED");
+        when(caseRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+        when(staffDirectory.findStaff(any())).thenReturn(Optional.empty());
+
+        CaseDetailView detail = service.recallFromRecovery(caseId, "Borrower agreed to pay on salary day");
+
+        assertThat(detail.stage()).isEqualTo(CollectionStage.COLLECTION);
+        assertThat(c.getRecoveryOfficerId()).isNull();
+        assertThat(c.getAssignedOfficerId()).isEqualTo(9L);
+        verify(stageEvents).save(org.mockito.ArgumentMatchers.argThat(e -> "RECALLED".equals(e.getAction())));
+        as("15", "RECOVERY_HEAD");
+        assertThatThrownBy(() -> service.getCaseDetail(caseId))
+                .isInstanceOf(com.navix.common.exception.ResourceNotFoundException.class);
+        as("100", "COLLECTION_HEAD");
+        assertThatThrownBy(() -> service.recallFromRecovery(caseId, "again"))
+                .isInstanceOf(BusinessException.class).hasFieldOrPropertyWithValue("code", "NOT_IN_RECOVERY");
+    }
+
+    @Test
+    void theCollectionExecutiveKeepsWorkingACaseSentToRecovery() {
+        as("9", "COLLECTION_EXECUTIVE");
+        CollectionCase c = caseAt(20, true);
+        c.setRecoveryOfficerId(16L);
+        when(staffDirectory.findStaff(any())).thenReturn(Optional.empty());
+
+        CaseDetailView detail = service.getCaseDetail(caseId);
+        assertThat(detail.stage()).isEqualTo(CollectionStage.RECOVERY);
+        assertThat(detail.assignedOfficerId()).isEqualTo(9L);   // their own team's slot
+        assertThat(detail.recoveryOfficerId()).isEqualTo(16L);
+
+        when(interactionRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+        assertThat(service.logInteraction(caseId, "CALL", "NO_ANSWER", null, null).getLoggedByStaffId()).isEqualTo(9L);
+    }
+
+    @Test
+    void theCollectionHeadStillAssignsTheCollectionOfficerOnARecoveryCase() {
+        as("100", "COLLECTION_HEAD");
+        CollectionCase c = caseAt(20, true);
+        c.setRecoveryOfficerId(16L);
+        when(staffDirectory.isActiveWithRole(11L, "COLLECTION_EXECUTIVE")).thenReturn(true);
+        when(caseRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+
+        service.assignOfficer(caseId, 11L);
+
+        assertThat(c.getAssignedOfficerId()).isEqualTo(11L);
+        assertThat(c.getRecoveryOfficerId()).isEqualTo(16L); // the agency's allocation is untouched
+    }
+
+    @Test
+    void theRecoveryHeadAllocatesOnlyCasesThatWereSent() {
+        as("200", "RECOVERY_HEAD");
+        caseAt(30, false);
+        assertThatThrownBy(() -> service.assignOfficer(caseId, 16L))
+                .isInstanceOf(com.navix.common.exception.ResourceNotFoundException.class);
         verify(caseRepository, never()).save(any());
     }
 
     @Test
-    void aRecoveryHeadCannotAssignACollectionStageCase() {
+    void theRecoveryHeadAllocatesTheRecoveryOfficerAndLeavesTheCollectionOfficerAlone() {
         as("200", "RECOVERY_HEAD");
-        caseAtDpd(7);
-        assertThatThrownBy(() -> service.assignOfficer(caseId, 16L))
-                .isInstanceOf(BusinessException.class)
-                .hasFieldOrPropertyWithValue("code", "COLLECTION_STAGE");
-    }
-
-    @Test
-    void aRecoveryHeadAssignsTheRecoveryOfficerAndLeavesTheCollectionOfficerAlone() {
-        as("200", "RECOVERY_HEAD");
-        CollectionCase c = caseAtDpd(20);
+        CollectionCase c = caseAt(20, true);
         when(staffDirectory.isActiveWithRole(16L, "RECOVERY_EXECUTIVE")).thenReturn(true);
         when(caseRepository.save(any())).thenAnswer(i -> i.getArgument(0));
 
         service.assignOfficer(caseId, 16L);
 
-        ArgumentCaptor<CollectionCase> saved = ArgumentCaptor.forClass(CollectionCase.class);
-        verify(caseRepository).save(saved.capture());
-        assertThat(saved.getValue().getRecoveryOfficerId()).isEqualTo(16L);
-        assertThat(saved.getValue().getRecoveryAssignedAt()).isNotNull();
-        assertThat(saved.getValue().getAssignedOfficerId()).isEqualTo(9L);
-        assertThat(c.ownerFor(CollectionStage.RECOVERY)).isEqualTo(16L);
+        assertThat(c.getRecoveryOfficerId()).isEqualTo(16L);
+        assertThat(c.getRecoveryAssignedAt()).isNotNull();
+        assertThat(c.getAssignedOfficerId()).isEqualTo(9L);
     }
 
     @Test
-    void aRecoveryCaseCannotGoToACollectionExecutive() {
+    void aRecoveryCaseCannotBeAllocatedToACollectionExecutiveByTheRecoveryHead() {
         as("200", "RECOVERY_HEAD");
-        caseAtDpd(20);
+        caseAt(20, true);
         when(staffDirectory.isActiveWithRole(9L, "RECOVERY_EXECUTIVE")).thenReturn(false);
         assertThatThrownBy(() -> service.assignOfficer(caseId, 9L))
                 .isInstanceOf(BusinessException.class)
@@ -141,27 +265,23 @@ class RecoveryStageTest {
     }
 
     @Test
-    void theCollectionExecutiveStillReadsAHandedOffCaseButCannotLogOnIt() {
-        as("9", "COLLECTION_EXECUTIVE");
-        CollectionCase c = caseAtDpd(20);
-        c.setRecoveryOfficerId(16L);
-        when(staffDirectory.findStaff(any())).thenReturn(Optional.empty());
-
-        CaseDetailView detail = service.getCaseDetail(caseId);
-        assertThat(detail.stage()).isEqualTo(CollectionStage.RECOVERY);
-        assertThat(detail.assignedOfficerId()).isEqualTo(16L);
-        assertThat(detail.collectionOfficerId()).isEqualTo(9L);
-
-        assertThatThrownBy(() -> service.logInteraction(caseId, "CALL", "NO_ANSWER", null, null))
-                .isInstanceOf(BusinessException.class)
-                .hasFieldOrPropertyWithValue("code", "RECOVERY_STAGE");
-        verify(interactionRepository, never()).save(any());
+    void adminPicksTheSlotFromTheOfficersRole() {
+        as("1", "ADMIN");
+        CollectionCase c = caseAt(20, true);
+        when(staffDirectory.isActiveWithRole(16L, "RECOVERY_EXECUTIVE")).thenReturn(true);
+        when(staffDirectory.isActiveWithRole(11L, "RECOVERY_EXECUTIVE")).thenReturn(false);
+        when(staffDirectory.isActiveWithRole(11L, "COLLECTION_EXECUTIVE")).thenReturn(true);
+        when(caseRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+        service.assignOfficer(caseId, 16L);
+        service.assignOfficer(caseId, 11L);
+        assertThat(c.getRecoveryOfficerId()).isEqualTo(16L);
+        assertThat(c.getAssignedOfficerId()).isEqualTo(11L);
     }
 
     @Test
     void aRecoveryExecutiveWorksOnlyTheCasesTheyHoldAsRecoveryOfficer() {
         as("16", "RECOVERY_EXECUTIVE");
-        CollectionCase c = caseAtDpd(20);
+        CollectionCase c = caseAt(20, true);
         assertThatThrownBy(() -> service.logInteraction(caseId, "CALL", "NO_ANSWER", null, null))
                 .isInstanceOf(BusinessException.class)
                 .hasFieldOrPropertyWithValue("code", "CASE_NOT_ASSIGNED");
@@ -175,18 +295,20 @@ class RecoveryStageTest {
     @Test
     void adminActsOnEitherStage() {
         as("1", "ADMIN");
-        caseAtDpd(30);
+        caseAt(30, true);
         when(interactionRepository.save(any())).thenAnswer(i -> i.getArgument(0));
         assertThat(service.logInteraction(caseId, "CALL", "NO_ANSWER", null, null)).isNotNull();
     }
 
     @Test
-    void moneyOnARecoveryLoanIsApprovedByAdminNeverTheAgency() {
-        caseAtDpd(20);
-        as("15", "RECOVERY_HEAD");
-        assertThatThrownBy(() -> service.assertMayApprove(caseId))
-                .isInstanceOf(BusinessException.class)
-                .hasFieldOrPropertyWithValue("code", "RECOVERY_ADMIN_APPROVAL");
+    void moneyOnARecoveryCaseIsApprovedByAdminOnly() {
+        caseAt(20, true);
+        for (String role : new String[] {"RECOVERY_HEAD", "COLLECTION_HEAD"}) {
+            as("15", role);
+            assertThatThrownBy(() -> service.assertMayApprove(caseId))
+                    .as(role).isInstanceOf(BusinessException.class)
+                    .hasFieldOrPropertyWithValue("code", "RECOVERY_ADMIN_APPROVAL");
+        }
         as("1", "ADMIN");
         service.assertMayApprove(caseId); // no throw
     }
@@ -202,8 +324,8 @@ class RecoveryStageTest {
     }
 
     @Test
-    void theCollectionHeadStillApprovesCollectionStageMoney() {
-        caseAtDpd(4);
+    void theCollectionHeadStillApprovesCollectionStageMoneyAtAnyDpd() {
+        caseAt(40, false);
         as("8", "COLLECTION_HEAD");
         service.assertMayApprove(caseId); // no throw
     }
@@ -211,18 +333,11 @@ class RecoveryStageTest {
     @Test
     void theAgencyLosesTheCaseOnceTheLoanCloses() {
         as("15", "RECOVERY_HEAD");
-        CollectionCase c = new CollectionCase();
-        c.setId(caseId);
-        c.setLoanId(2L);
+        CollectionCase c = caseAt(30, true);
         c.setRecoveryOfficerId(16L);
-        when(caseRepository.findById(caseId)).thenReturn(Optional.of(c));
-        LocalDate due = LocalDate.now(IST).minusDays(30);
-        when(loanDirectory.findLoan(2L)).thenReturn(Optional.of(new LoanSummary(2L, 7L, 1L, "CLOSED",
-                800_000L, 705_600L, 1_040_000L, 0L, due.minusDays(27), due,
-                "Asha Verma", "ABXXXXX34F", "9876543210", "Acme Corp", "SALARIED", 3_200_000L, "HDFC", false)));
+        when(loanDirectory.findLoan(2L)).thenReturn(Optional.of(loan(2L, "CLOSED", 30)));
         assertThatThrownBy(() -> service.getCaseDetail(caseId))
                 .isInstanceOf(com.navix.common.exception.ResourceNotFoundException.class);
-        // Internal staff still read the closed case.
         as("1", "ADMIN");
         when(staffDirectory.findStaff(any())).thenReturn(Optional.empty());
         assertThat(service.getCaseDetail(caseId).loanId()).isEqualTo(2L);

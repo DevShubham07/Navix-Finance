@@ -25,10 +25,11 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * The Recovery dashboard: everything about loans <b>more than 7 days past due</b> (DPD
- * {@value CollectionStage#RECOVERY_START_DPD}+, {@link CollectionStage#RECOVERY}). One page answers, in
- * order: how big is the recovery book and who holds it, what came in this period, where the book sits by
- * age, how well Collections stops loans reaching Recovery, and which cases need a human today.
+ * The Recovery dashboard: every case the Collection Head has <b>sent to Recovery</b> ({@link
+ * CollectionStage#RECOVERY}, {@code collection_case.sent_to_recovery_at}, V111 — only loans more than 7 days
+ * past due may be sent). One page answers, in order: how big is the recovery book and who holds it, what
+ * came in this period, where the book sits by age, how many due loans Collections cured before handing
+ * over, and which cases need a human today.
  *
  * <p>Views: ADMIN (whole book, or the staff it is narrowed to), RECOVERY_HEAD (whole book — the Head
  * owns the unallocated queue too) and RECOVERY_EXECUTIVE (only the cases the officer holds).
@@ -36,7 +37,8 @@ import java.util.Set;
  * <p>Conventions shared with the rest of the dashboard: money is integer paise; "outstanding" is the
  * compute-on-read balance ({@link RepaymentService}), never the cached {@code loan.outstanding}; money
  * recovered is {@code payment.status = 'VERIFIED'} only (never {@code collection_payment}, which would
- * count the same rupee twice). A payment or closure counts as RECOVERY when it happened on or after DPD 8.
+ * count the same rupee twice). A payment counts as RECOVERED when it was received on or after the day its
+ * case was sent to Recovery; a closure counts when the loan closed while its case was in Recovery.
  */
 @Service
 @RequiredArgsConstructor
@@ -56,7 +58,7 @@ public class RecoveryDashboardService {
     // ---- response ---------------------------------------------------------------------------
 
     /**
-     * @param recoveryStartDpd the first DPD that is Recovery's (8) — the UI prints the rule from this
+     * @param recoveryStartDpd the first DPD on which a case may be sent to Recovery (8) — the UI prints it
      * @param scopeLabel       "Whole recovery book" / "Your recovery cases" / "Selected staff"
      */
     public record Recovery(int recoveryStartDpd, String asOf, String from, String to, String scopeLabel,
@@ -77,13 +79,13 @@ public class RecoveryDashboardService {
                          long unallocated) {
     }
 
-    /** One day of the period: money recovered and loans that crossed into recovery that day. */
+    /** One day of the period: money recovered and cases sent to Recovery that day. */
     public record Day(String date, long recoveredPaise, long entered, long closed) {
     }
 
     /**
-     * Loans that fell due in the period (and are already due), followed through the handoff. Principal
-     * in paise next to each count. {@code inCollections} are still inside DPD 1..7, not decided yet.
+     * Loans that fell due in the period (and are already due), followed through the handover. Principal
+     * in paise next to each count. {@code inCollections} are past due, open and NOT sent to Recovery.
      */
     public record Funnel(long due, long duePaise, long paidOnTime, long paidOnTimePaise, long curedInCollections,
                          long curedPaise, long inCollections, long inCollectionsPaise, long reachedRecovery,
@@ -179,28 +181,33 @@ public class RecoveryDashboardService {
 
     // ---- the book (point in time) -----------------------------------------------------------
 
-    /** A live loan in the recovery stage today, with its recovery officer (null = unallocated). */
+    /** A live loan whose case is in Recovery today, with its recovery officer (null = unallocated). */
     record BookRow(long loanId, Long customerId, String name, String mobile, int dpd, Long officerId,
                    String officerName) {
     }
 
     /** Latest case per loan, as everywhere else ({@code CollectionsWorklistQuery}). */
     private static final String LATEST_CASE = "(select distinct on (c.loan_id) c.id, c.loan_id, c.recovery_officer_id,"
-            + " c.recovery_assigned_at from collection_case c order by c.loan_id, c.created_at desc, c.id) cc";
+            + " c.recovery_assigned_at, c.sent_to_recovery_at"
+            + " from collection_case c order by c.loan_id, c.created_at desc, c.id) cc";
+
+    /** IST day the latest case was sent to Recovery. */
+    private static final String SENT_DAY = MetricSql.ist("cc.sent_to_recovery_at");
 
     private static final String LIVE = "l.status in ('ACTIVE', 'OVERDUE', 'IN_COLLECTIONS')";
 
     private List<BookRow> book(LocalDate today, Set<Long> officers) {
-        MapSqlParameterSource p = officerParams(officers).addValue("today", today).addValue("start", START);
-        String sql = "select l.id, l.customer_id, pr.full_name, pr.mobile, (cast(:today as date) - l.due_date) as dpd,"
+        MapSqlParameterSource p = officerParams(officers).addValue("today", today);
+        String sql = "select l.id, l.customer_id, pr.full_name, pr.mobile,"
+                + " greatest(0, cast(:today as date) - l.due_date) as dpd,"
                 + " cc.recovery_officer_id, su.name as officer_name"
                 + " from loan l"
-                + " left join " + LATEST_CASE + " on cc.loan_id = l.id"
+                + " join " + LATEST_CASE + " on cc.loan_id = l.id"
                 + " left join staff_user su on su.id = cc.recovery_officer_id"
                 + " left join (select distinct on (a.loan_id) a.loan_id, a.id as app_id from loan_application a"
                 + "   where a.loan_id is not null order by a.loan_id, a.id) la on la.loan_id = l.id"
                 + " left join customer_profile pr on pr.application_id = la.app_id"
-                + " where " + LIVE + " and l.due_date is not null and cast(:today as date) - l.due_date >= :start"
+                + " where " + LIVE + " and l.due_date is not null and cc.sent_to_recovery_at is not null"
                 + officerClause("cc.recovery_officer_id", officers)
                 + " order by dpd desc, l.id";
         return metrics.jdbc().query(sql, p, (rs, i) -> {
@@ -213,7 +220,7 @@ public class RecoveryDashboardService {
     }
 
     private static List<Bucket> buckets(List<BookRow> book, Map<Long, Long> owed) {
-        Object[][] rungs = {{"D8_30", "8–30 days", START, 30}, {"D31_60", "31–60 days", 31, 60},
+        Object[][] rungs = {{"D8_30", "Up to 30 days", 0, 30}, {"D31_60", "31–60 days", 31, 60},
                 {"D61_90", "61–90 days", 61, 90}, {"D90_PLUS", "90+ days (NPA)", 91, null}};
         List<Bucket> out = new ArrayList<>();
         for (Object[] r : rungs) {
@@ -280,14 +287,14 @@ public class RecoveryDashboardService {
 
     // ---- period flows -------------------------------------------------------------------------
 
-    /** Verified money received on or after DPD 8, per payment day. */
+    /** Verified money received on or after the day the loan's case was sent to Recovery, per payment day. */
     private Map<LocalDate, Long> recoveredByDay(LocalDate from, LocalDate to, Set<Long> officers) {
         Map<LocalDate, Long> out = new LinkedHashMap<>();
         String sql = "select p.paid_on as d, coalesce(sum(p.amount), 0) as amt from payment p"
                 + " join loan l on l.id = p.loan_id"
                 + " left join " + LATEST_CASE + " on cc.loan_id = l.id"
                 + " where p.status = 'VERIFIED' and p.paid_on between :from and :to"
-                + " and l.due_date is not null and p.paid_on - l.due_date >= :start"
+                + " and cc.sent_to_recovery_at is not null and p.paid_on >= " + SENT_DAY
                 + officerClause("cc.recovery_officer_id", officers) + " group by 1";
         metrics.jdbc().query(sql, periodParams(from, to, officers), rs -> {
             out.put(rs.getObject("d", LocalDate.class), rs.getLong("amt"));
@@ -295,24 +302,24 @@ public class RecoveryDashboardService {
         return out;
     }
 
-    /** Distinct loans that paid anything on or after DPD 8 in the window. */
+    /** Distinct loans that paid anything while in Recovery in the window. */
     private long recoveredLoans(LocalDate from, LocalDate to, Set<Long> officers) {
         Long n = metrics.jdbc().queryForObject("select count(distinct p.loan_id) from payment p"
                 + " join loan l on l.id = p.loan_id"
                 + " left join " + LATEST_CASE + " on cc.loan_id = l.id"
                 + " where p.status = 'VERIFIED' and p.paid_on between :from and :to"
-                + " and l.due_date is not null and p.paid_on - l.due_date >= :start"
+                + " and cc.sent_to_recovery_at is not null and p.paid_on >= " + SENT_DAY
                 + officerClause("cc.recovery_officer_id", officers), periodParams(from, to, officers), Long.class);
         return n == null ? 0 : n;
     }
 
-    /** Loans that closed on or after DPD 8 (closed out of recovery), per closing day. */
+    /** Loans that closed while their case was in Recovery, per closing day. */
     private Map<LocalDate, Long> closedByDay(LocalDate from, LocalDate to, Set<Long> officers) {
         Map<LocalDate, Long> out = new LinkedHashMap<>();
         String sql = "select l.closed_on as d, count(*) as n from loan l"
                 + " left join " + LATEST_CASE + " on cc.loan_id = l.id"
                 + " where l.status = 'CLOSED' and l.closed_on between :from and :to"
-                + " and l.due_date is not null and l.closed_on - l.due_date >= :start"
+                + " and cc.sent_to_recovery_at is not null"
                 + officerClause("cc.recovery_officer_id", officers) + " group by 1";
         metrics.jdbc().query(sql, periodParams(from, to, officers), rs -> {
             out.put(rs.getObject("d", LocalDate.class), rs.getLong("n"));
@@ -321,20 +328,18 @@ public class RecoveryDashboardService {
     }
 
     /**
-     * Loans that crossed into recovery on each day: the day they reached DPD 8 ({@code due_date + 8}),
-     * still unpaid by then (not closed before it) and not in the future.
+     * Cases the Collection Head sent to Recovery on each day (the {@code collection_stage_event} trail; a
+     * case sent twice in one day counts once). Recalled cases still count on the day they were sent.
      */
     private Map<LocalDate, Long> enteredByDay(LocalDate from, LocalDate to, LocalDate today) {
         Map<LocalDate, Long> out = new LinkedHashMap<>();
         LocalDate until = to.isAfter(today) ? today : to;
         if (until.isBefore(from)) return out;
-        String sql = "select l.due_date + :start as d, count(*) as n from loan l"
-                + " where l.due_date is not null and l.disbursed_on is not null"
-                + " and l.due_date + :start between :from and :until"
-                + " and (l.closed_on is null or l.closed_on - l.due_date >= :start)"
-                + " and l.status <> 'CANCELLED' group by 1";
-        metrics.jdbc().query(sql, new MapSqlParameterSource().addValue("from", from).addValue("until", until)
-                .addValue("start", START), rs -> {
+        String day = MetricSql.ist("e.created_at");
+        String sql = "select " + day + " as d, count(distinct e.case_id) as n from collection_stage_event e"
+                + " where e.action = 'SENT_TO_RECOVERY' and " + day + " between :from and :until group by 1";
+        metrics.jdbc().query(sql, new MapSqlParameterSource().addValue("from", from).addValue("until", until),
+                rs -> {
                     out.put(rs.getObject("d", LocalDate.class), rs.getLong("n"));
                 });
         return out;
@@ -345,7 +350,8 @@ public class RecoveryDashboardService {
         Map<LocalDate, Long> out = new LinkedHashMap<>();
         String day = MetricSql.ist("cc.recovery_assigned_at");
         String sql = "select " + day + " as d, count(*) as n from " + LATEST_CASE
-                + " where cc.recovery_assigned_at is not null and " + day + " between :from and :to"
+                + " where cc.recovery_assigned_at is not null and cc.sent_to_recovery_at is not null"
+                + " and " + day + " between :from and :to"
                 + officerClause("cc.recovery_officer_id", officers) + " group by 1";
         metrics.jdbc().query(sql, periodParams(from, to, officers), rs -> {
             out.put(rs.getObject("d", LocalDate.class), rs.getLong("n"));
@@ -355,9 +361,9 @@ public class RecoveryDashboardService {
 
     /** {settlements proposed, field payments waiting for the Head} on recovery-stage cases today. */
     private long[] pendingApprovals(LocalDate today, Set<Long> officers) {
-        MapSqlParameterSource p = officerParams(officers).addValue("today", today).addValue("start", START);
+        MapSqlParameterSource p = officerParams(officers);
         String recoveryCase = " join collection_case c on c.id = x.collection_case_id join loan l on l.id = c.loan_id"
-                + " where l.due_date is not null and cast(:today as date) - l.due_date >= :start"
+                + " where c.sent_to_recovery_at is not null and " + LIVE
                 + officerClause("c.recovery_officer_id", officers);
         Long s = metrics.jdbc().queryForObject("select count(*) from settlement x" + recoveryCase
                 + " and x.status = 'PROPOSED'", p, Long.class);
@@ -370,8 +376,8 @@ public class RecoveryDashboardService {
 
     /**
      * Loans due in [from, min(to, today)], followed through: paid by the due date, cured by Collections
-     * (closed DPD 1..7), still inside DPD 1..7, or reached Recovery (then either recovered and closed, or
-     * still open). Principal is the money behind each count.
+     * (closed late without being sent to Recovery), still with Collections (open, past due, not sent), or
+     * sent to Recovery (then either closed, or still open). Principal is the money behind each count.
      */
     private Funnel funnel(LocalDate from, LocalDate to, LocalDate today) {
         LocalDate until = to.isAfter(today) ? today : to;
@@ -388,15 +394,16 @@ public class RecoveryDashboardService {
                 + " coalesce(sum(l.principal) filter (where reached and closed), 0) p5"
                 + " from (select l.*,"
                 + "   (l.closed_on is not null and l.closed_on <= l.due_date) as ontime,"
-                + "   (l.closed_on is not null and l.closed_on > l.due_date and l.closed_on - l.due_date < :start) as cured,"
+                + "   (l.closed_on is not null and l.closed_on > l.due_date and not sent) as cured,"
                 + "   (l.closed_on is not null) as closed,"
-                + "   (cast(:today as date) - l.due_date >= :start"
-                + "      and (l.closed_on is null or l.closed_on - l.due_date >= :start)) as reached,"
-                + "   (l.closed_on is null and cast(:today as date) - l.due_date between 1 and :start - 1) as pending"
-                + "   from loan l where l.disbursed_on is not null and l.due_date between :from and :until"
-                + "   and l.status <> 'CANCELLED') l";
+                + "   sent as reached,"
+                + "   (l.closed_on is null and cast(:today as date) - l.due_date >= 1 and not sent) as pending"
+                + "   from (select l.*, exists (select 1 from collection_case sc where sc.loan_id = l.id"
+                + "           and sc.sent_to_recovery_at is not null) as sent"
+                + "         from loan l where l.disbursed_on is not null and l.due_date between :from and :until"
+                + "         and l.status <> 'CANCELLED') l) l";
         return metrics.jdbc().queryForObject(sql, new MapSqlParameterSource().addValue("from", from)
-                .addValue("until", until).addValue("today", today).addValue("start", START), (rs, i) -> {
+                .addValue("until", until).addValue("today", today), (rs, i) -> {
                     long n4 = rs.getLong("n4"), p4 = rs.getLong("p4"), n5 = rs.getLong("n5"), p5 = rs.getLong("p5");
                     return new Funnel(rs.getLong("n"), rs.getLong("p"), rs.getLong("n1"), rs.getLong("p1"),
                             rs.getLong("n2"), rs.getLong("p2"), rs.getLong("n3"), rs.getLong("p3"), n4, p4, n5, p5,
@@ -430,11 +437,12 @@ public class RecoveryDashboardService {
         }
         Map<Long, Long> recovered = byOfficer("select cc.recovery_officer_id as staff, coalesce(sum(p.amount), 0) as v"
                 + " from payment p join loan l on l.id = p.loan_id join " + LATEST_CASE + " on cc.loan_id = l.id"
-                + " where p.status = 'VERIFIED' and p.paid_on between :from and :to and p.paid_on - l.due_date >= :start"
+                + " where p.status = 'VERIFIED' and p.paid_on between :from and :to"
+                + " and cc.sent_to_recovery_at is not null and p.paid_on >= " + SENT_DAY
                 + " and cc.recovery_officer_id is not null group by 1", from, to);
         Map<Long, Long> closed = byOfficer("select cc.recovery_officer_id as staff, count(*) as v from loan l"
                 + " join " + LATEST_CASE + " on cc.loan_id = l.id where l.status = 'CLOSED'"
-                + " and l.closed_on between :from and :to and l.closed_on - l.due_date >= :start"
+                + " and l.closed_on between :from and :to and cc.sent_to_recovery_at is not null"
                 + " and cc.recovery_officer_id is not null group by 1", from, to);
         Map<Long, Long> calls = byOfficer("select i.logged_by_staff_id as staff, count(*) as v from interaction_log i"
                 + " where i.logged_by_staff_id is not null and " + MetricSql.ist("i.logged_at") + " between :from and :to"
@@ -457,8 +465,7 @@ public class RecoveryDashboardService {
 
     private Map<Long, Long> byOfficer(String sql, LocalDate from, LocalDate to) {
         Map<Long, Long> out = new HashMap<>();
-        metrics.jdbc().query(sql, new MapSqlParameterSource().addValue("from", from).addValue("to", to)
-                .addValue("start", START), rs -> {
+        metrics.jdbc().query(sql, new MapSqlParameterSource().addValue("from", from).addValue("to", to), rs -> {
                     out.put(rs.getLong("staff"), rs.getLong("v"));
                 });
         return out;
@@ -511,7 +518,7 @@ public class RecoveryDashboardService {
     }
 
     private static MapSqlParameterSource periodParams(LocalDate from, LocalDate to, Set<Long> officers) {
-        return officerParams(officers).addValue("from", from).addValue("to", to).addValue("start", START);
+        return officerParams(officers).addValue("from", from).addValue("to", to);
     }
 
     /** {@code and <column> in (:officers)} when narrowed, else nothing. */

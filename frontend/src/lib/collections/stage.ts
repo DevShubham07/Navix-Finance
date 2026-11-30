@@ -1,27 +1,35 @@
 import type { StaffRole } from "@/lib/auth/rbac";
 
 /**
- * Collection vs Recovery — mirrors the backend `CollectionStage` (navix-common). Decided LIVE from days
- * past due, never stored:
+ * Collection vs Recovery — mirrors the backend `CollectionStage` (navix-common). The stage is STORED on the
+ * case (V111), never inferred from days past due:
  *
- *  - **Collection** — not yet due, or 1–7 days past due → Collection Head / Collection Executive.
- *  - **Recovery** — **more than 7 days past due (DPD 8+)** → Recovery Head / Recovery Executive.
+ *  - **Collection** — every case, until the Collection Head sends it to Recovery.
+ *  - **Recovery** — a case the Collection Head (or Admin) has **sent to Recovery**. Only a loan **more than
+ *    7 days past due (DPD 8+)** may be sent. The external recovery agency (Recovery Head / Executive) then
+ *    works it — and the collections team keeps working it too.
  *
- * When a loan crosses the line its case leaves the collection executive's desk and lands, unallocated,
- * in the Recovery Head's queue. Collections keeps read access (history), not actions. ADMIN acts on both.
- * The server refuses a wrong-stage action with `RECOVERY_STAGE` / `COLLECTION_STAGE`; these helpers only
- * hide buttons that would be refused.
+ * Nothing moves to Recovery by itself. The Collection Head (or Admin) can recall a case. Money on a Recovery
+ * case is decided by Admin. The server refuses a wrong-stage action (`COLLECTION_STAGE`,
+ * `RECOVERY_ADMIN_APPROVAL`); these helpers only hide buttons that would be refused.
  */
 export type CollectionStage = "COLLECTION" | "RECOVERY";
 
-/** First day past due that belongs to Recovery. Keep equal to `CollectionStage.RECOVERY_START_DPD`. */
+/** First day past due on which a case may be SENT to Recovery. Keep equal to `CollectionStage.RECOVERY_START_DPD`. */
 export const RECOVERY_START_DPD = 8;
 
 /** One-line rule for UI copy. */
-export const RECOVERY_RULE = "Recovery handles loans more than 7 days past due (DPD 8+); Collections handles up to DPD 7.";
+export const RECOVERY_RULE =
+  "The Collection Head sends a case to Recovery once the loan is more than 7 days past due (DPD 8+); Collections keeps working it.";
 
-export function stageOf(dpd: number | null | undefined): CollectionStage {
-  return (dpd ?? 0) >= RECOVERY_START_DPD ? "RECOVERY" : "COLLECTION";
+/** Whether a loan this many days past due may be sent to Recovery. */
+export function eligibleForRecovery(dpd: number | null | undefined): boolean {
+  return (dpd ?? 0) >= RECOVERY_START_DPD;
+}
+
+/** Whether the WORKING role may send a case to Recovery / recall it: the Collection Head and Admin. */
+export function canHandOver(workingRole: StaffRole | undefined): boolean {
+  return workingRole === "COLLECTION_HEAD" || workingRole === "ADMIN";
 }
 
 /** The team a desk role belongs to, or null for any other role (ADMIN included). */
@@ -36,14 +44,22 @@ export function isRecoveryRole(role: StaffRole | undefined): boolean {
 }
 
 /**
- * Whether the WORKING role may act on a loan in `stage` — UI scoping, like every other button in the
- * console (an ADMIN working as Collection Head sees a Collection Head's buttons). The server decides on
- * the real role. A non-desk role is not decided here (its own permission gates apply).
+ * Whether the WORKING role may act on a case in `stage` — UI scoping, like every other button in the
+ * console. Admin and the collections team act on either stage (collections keeps working a case it sent to
+ * Recovery); the recovery agency only on Recovery cases. The server decides on the real role.
  */
 export function canActOnStage(workingRole: StaffRole | undefined, stage: CollectionStage | null | undefined): boolean {
-  if (!workingRole || workingRole === "ADMIN") return true;
-  const team = teamOf(workingRole);
-  return team == null || stage == null || team === stage;
+  if (teamOf(workingRole) !== "RECOVERY") return true;
+  return stage === "RECOVERY";
+}
+
+/**
+ * Which team's executives the WORKING role assigns on a case in `stage`: a desk role always its own team
+ * (each team has its own officer slot on the case — the Collection Head keeps assigning collection
+ * executives after sending a case to Recovery); Admin the case's stage.
+ */
+export function assignTeam(workingRole: StaffRole | undefined, stage: CollectionStage | null | undefined): CollectionStage {
+  return teamOf(workingRole) ?? stage ?? "COLLECTION";
 }
 
 /**
@@ -68,8 +84,8 @@ export function approverOf(stage: CollectionStage | null | undefined): string {
 /** Why a button is missing on a row, for a tooltip/badge. */
 export function stageLockReason(stage: CollectionStage): string {
   return stage === "RECOVERY"
-    ? "More than 7 days past due — the Recovery team handles this loan."
-    : "Not yet in Recovery — Collections handles loans up to 7 days past due.";
+    ? "Sent to Recovery — money on this loan is decided by Admin."
+    : "Not sent to Recovery — the Collection Head hands cases over.";
 }
 
 export const STAGE_LABEL: Record<CollectionStage, string> = {

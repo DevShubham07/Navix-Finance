@@ -51,18 +51,11 @@ public class CollectionCaseDirectoryAdapter implements CollectionCaseDirectory {
                             : existing);
         }
 
-        // The officer is the one who owns the case in its loan's LIVE stage: the collection officer up
-        // to DPD 7, the recovery officer from DPD 8 (CollectionStage). Before the handoff that is the
-        // same answer this always gave.
-        Map<Long, Integer> dpd = new HashMap<>();
-        if (!latestByLoanId.isEmpty()) {
-            for (Object[] row : caseRepository.dpdByLoanId(latestByLoanId.keySet())) {
-                dpd.put(((Number) row[0]).longValue(), ((Number) row[1]).intValue());
-            }
-        }
+        // The officer who owns the case in its stage: the recovery officer once the case has been sent
+        // to Recovery and allocated there, else the collection officer.
         Map<Long, Long> result = new HashMap<>();
         for (CollectionCase c : latestByLoanId.values()) {
-            Long owner = c.ownerFor(com.navix.common.collections.CollectionStage.of(dpd.getOrDefault(c.getLoanId(), 0)));
+            Long owner = c.stageOwner();
             if (owner != null) {
                 result.put(c.getLoanId(), owner);
             }
@@ -106,9 +99,17 @@ public class CollectionCaseDirectoryAdapter implements CollectionCaseDirectory {
             return Set.of();
         }
         return caseRepository.findByRecoveryOfficerId(recoveryOfficerStaffId).stream()
+                .filter(c -> c.getSentToRecoveryAt() != null)
                 .map(CollectionCase::getLoanId)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean inRecovery(Long loanId) {
+        return loanId != null && caseRepository.findFirstByLoanIdOrderByCreatedAtDesc(loanId)
+                .map(c -> c.getSentToRecoveryAt() != null).orElse(false);
     }
 
     @Override

@@ -37,7 +37,7 @@ const TABS = [
   "Credit Executive Report",
   "Sales Ops Report",
   "Collection Allocation",
-  "Recovery (DPD 8+)",
+  "Recovery",
 ];
 
 const renderPage = () =>

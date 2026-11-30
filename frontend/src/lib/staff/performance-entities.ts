@@ -466,7 +466,7 @@ export const PERFORMANCE_ENTITIES: PerformanceEntity[] = [
   {
     key: "RECOVERY_EXECUTIVE",
     label: "Recovery Executive",
-    blurb: "Working recovery cases (more than 7 days past due): calls and who was reached, promises to pay, payments recorded and money recovered.",
+    blurb: "Working recovery cases (sent to Recovery by the Collection Head): calls and who was reached, promises to pay, payments recorded and money recovered.",
     roles: ["RECOVERY_EXECUTIVE"],
     metrics: [
       INTERACTIONS,
@@ -486,7 +486,7 @@ export const PERFORMANCE_ENTITIES: PerformanceEntity[] = [
   {
     key: "RECOVERY_HEAD",
     label: "Recovery Head",
-    blurb: "Checking the recovery desk (DPD 8+): settlements approved or rejected, plus the cases and calls they worked themselves.",
+    blurb: "Checking the recovery desk: settlements approved or rejected, plus the cases and calls they worked themselves.",
     roles: ["RECOVERY_HEAD"],
     metrics: [
       SETTLEMENTS_APPROVED,

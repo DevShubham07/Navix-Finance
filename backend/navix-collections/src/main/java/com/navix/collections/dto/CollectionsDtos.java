@@ -30,6 +30,14 @@ public final class CollectionsDtos {
     public record OpenCaseRequest(@NotNull Long loanId) {
     }
 
+    /** Send loans to Recovery (Collection Head / ADMIN). {@code note} is optional context for the agency. */
+    public record SendToRecoveryRequest(@NotNull java.util.List<Long> loanIds, String note) {
+    }
+
+    /** Take a case back from Recovery. {@code note} (the reason) is required. */
+    public record RecallFromRecoveryRequest(String note) {
+    }
+
     /** Assign a collections officer (a real ACTIVE staff id) to a case. */
     public record AssignOfficerRequest(@NotNull Long officerId) {
     }
@@ -117,7 +125,11 @@ public final class CollectionsDtos {
             LoanSummary loan,
             com.navix.common.loan.TrustSignals trust,
             CollectionStage stage,
-            String collectionOfficerName) {
+            String collectionOfficerName,
+            /** The recovery officer once the case is in Recovery (null = the Recovery Head's "Unallocated"). */
+            String recoveryOfficerName,
+            /** When the Collection Head sent the case to Recovery; null = Collection stage. */
+            Instant sentToRecoveryAt) {
     }
 
     /**
@@ -138,7 +150,30 @@ public final class CollectionsDtos {
             Long collectionOfficerId,
             String collectionOfficerName,
             Long recoveryOfficerId,
-            String recoveryOfficerName) {
+            String recoveryOfficerName,
+            /** When the Collection Head sent the case to Recovery; null = Collection stage. */
+            Instant sentToRecoveryAt,
+            String sentToRecoveryByName) {
+    }
+
+    /** One send-to-Recovery / recall on a case (the append-only collection_stage_event trail). */
+    public record StageEventView(
+            String action,
+            int dpd,
+            Long actorId,
+            String actorName,
+            String actorRole,
+            String note,
+            Instant at) {
+    }
+
+    /** Outcome of a bulk "Send to Recovery": the loans sent, and each loan skipped with why. */
+    public record RecoveryHandoverResult(
+            java.util.List<Long> sent,
+            java.util.List<Skipped> skipped) {
+
+        public record Skipped(Long loanId, String code, String message) {
+        }
     }
 
     public record InteractionView(
@@ -220,7 +255,7 @@ public final class CollectionsDtos {
             Integer penaltyDays,
             Long paidPaise,
             Long grossDuePaise,
-            // Collection (DPD <= 7) or Recovery (DPD 8+): which team decides it.
+            // Collection, or Recovery once the Collection Head sent the case there (ADMIN decides its money).
             CollectionStage stage) {
     }
 
@@ -282,7 +317,7 @@ public final class CollectionsDtos {
             String remarks,
             Long ledgerPaymentId,
             String borrowerName,
-            // Collection (DPD <= 7) or Recovery (DPD 8+): which team's Head releases it.
+            // Collection (the Collection Head releases) or Recovery (ADMIN releases).
             CollectionStage stage) {
     }
 }

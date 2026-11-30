@@ -65,7 +65,7 @@ public class CollectionPaymentService {
      */
     private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
 
-    // Either team records; the stage's own Head releases (CollectionStage: Recovery from DPD 8).
+    // Either team records; on a Collection case the Collection Head releases, on a Recovery case ADMIN.
     private static final String[] DESK_ROLES = {"COLLECTION_EXECUTIVE", "COLLECTION_HEAD",
             "RECOVERY_EXECUTIVE", "RECOVERY_HEAD"};
     // Who decides money: the Collection Head (collection-stage loans) and ADMIN (always passes
@@ -286,10 +286,11 @@ public class CollectionPaymentService {
         if (pinned == null || mine.isEmpty()) {
             return mine;
         }
-        Map<Long, LoanSummary> loans = loanDirectory.findLoans(mine.stream().map(CollectionPayment::getLoanId)
-                .filter(Objects::nonNull).distinct().toList());
+        List<Long> loanIds = mine.stream().map(CollectionPayment::getLoanId).filter(Objects::nonNull).distinct().toList();
+        Map<Long, LoanSummary> loans = loanDirectory.findLoans(loanIds);
+        Map<Long, com.navix.common.collections.CollectionStage> stages = collectionsService.stagesByLoanId(loanIds);
         boolean agency = collectionsService.callerIsRecoveryAgency();
-        return mine.stream().filter(p -> stageOf(loans.get(p.getLoanId())) == pinned)
+        return mine.stream().filter(p -> p.getLoanId() != null && stages.get(p.getLoanId()) == pinned)
                 // The external agency: live loans only — a closed loan's customer is outside its book.
                 .filter(p -> !agency || isLive(loans.get(p.getLoanId())))
                 .toList();
@@ -300,11 +301,10 @@ public class CollectionPaymentService {
                 && java.util.Set.of("ACTIVE", "OVERDUE", "IN_COLLECTIONS").contains(loan.status());
     }
 
-    /** The live stage of a payment's loan (Collection up to DPD 7, Recovery from DPD 8). */
-    private static com.navix.common.collections.CollectionStage stageOf(LoanSummary loan) {
-        int dpd = loan == null || loan.dueDate() == null ? 0
-                : DPD.daysPastDue(loan.dueDate(), LocalDate.now(IST_ZONE));
-        return com.navix.common.collections.CollectionStage.of(dpd);
+    /** The stage of a payment's loan: Recovery once the Collection Head sent its case there. */
+    private com.navix.common.collections.CollectionStage stageOf(Long loanId) {
+        return loanId == null ? com.navix.common.collections.CollectionStage.COLLECTION
+                : collectionsService.stagesByLoanId(List.of(loanId)).get(loanId);
     }
 
     /**
@@ -325,7 +325,8 @@ public class CollectionPaymentService {
         loanIds.removeIf(Objects::isNull);
         Map<Long, String> names = staffDirectory.namesFor(staffIds);
         Map<Long, LoanSummary> loansById = loanDirectory.findLoans(loanIds);
-        return payments.stream().map(p -> toView(p, names, loansById)).toList();
+        Map<Long, com.navix.common.collections.CollectionStage> stages = collectionsService.stagesByLoanId(loanIds);
+        return payments.stream().map(p -> toView(p, names, loansById, stages)).toList();
     }
 
     // ---- helpers ------------------------------------------------------------------------
@@ -373,14 +374,15 @@ public class CollectionPaymentService {
                 p.getValidatedBy(), staffName(p.getValidatedBy()), p.getValidatedAt(),
                 p.getRemarks(), p.getLedgerPaymentId(),
                 borrowerName(p.getLoanId()),
-                stageOf(p.getLoanId() == null ? null : loanDirectory.findLoan(p.getLoanId()).orElse(null)));
+                stageOf(p.getLoanId()));
     }
 
     /** Batched variant of {@link #toView(CollectionPayment)} for the list reads — reads
      *  pre-resolved names/loans instead of hitting {@link StaffDirectory} and {@link LoanDirectory}
      *  per row. */
     private CollectionPaymentView toView(CollectionPayment p, Map<Long, String> names,
-                                         Map<Long, LoanSummary> loansById) {
+                                         Map<Long, LoanSummary> loansById,
+                                         Map<Long, com.navix.common.collections.CollectionStage> stages) {
         LoanSummary loan = p.getLoanId() == null ? null : loansById.get(p.getLoanId());
         return new CollectionPaymentView(
                 p.getId(), p.getCollectionCaseId(), p.getLoanId(),
@@ -392,7 +394,8 @@ public class CollectionPaymentService {
                 p.getValidatedAt(),
                 p.getRemarks(), p.getLedgerPaymentId(),
                 loan == null ? null : loan.borrowerName(),
-                stageOf(loan));
+                p.getLoanId() == null ? com.navix.common.collections.CollectionStage.COLLECTION
+                        : stages.getOrDefault(p.getLoanId(), com.navix.common.collections.CollectionStage.COLLECTION));
     }
 
     private String borrowerName(Long loanId) {
