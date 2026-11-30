@@ -59,6 +59,16 @@ class RecoveryAgencyFirewallTest {
         assertThat(run("/api/mandates").getStatus()).isEqualTo(200);
     }
 
+    @Test
+    void encodedOrMatrixPathsCannotDodgeTheRules() throws Exception {
+        ActorContext.set(new CurrentActor("15", "Ravi", "RECOVERY_HEAD"));
+        // "%65" decodes to "e": Spring would route this to /api/customers/export.
+        assertThat(run("/api/customers/%65xport").getStatus()).isEqualTo(403);
+        assertThat(run("/api/customers/export;x=1").getStatus()).isEqualTo(403);
+        assertThat(run("/api/collections;jsessionid=1/worklist").getStatus()).isEqualTo(403);
+        assertThat(run("/api/customers/42").getStatus()).isEqualTo(200);
+    }
+
     private static MockHttpServletResponse run(String path) throws Exception {
         MockHttpServletRequest req = new MockHttpServletRequest("GET", path);
         MockHttpServletResponse res = new MockHttpServletResponse();

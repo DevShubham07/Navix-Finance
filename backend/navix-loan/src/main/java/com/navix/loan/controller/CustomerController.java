@@ -173,6 +173,11 @@ public class CustomerController {
             @RequestParam(defaultValue = "false") boolean mine,
             @RequestParam java.util.Map<String, String> all) {
         requireStaff();
+        // The external recovery agency never bulk-exports customers (also refused by RecoveryAgencyFirewall).
+        if (com.navix.common.collections.CollectionStage.isRecoveryRole(
+                com.navix.common.security.ActorContext.get().role())) {
+            throw new BusinessException("AGENCY_FORBIDDEN", "The recovery agency cannot export customers");
+        }
         return ApiResponse.ok(customerService.export(q, from, to, seg, mine, all));
     }
 

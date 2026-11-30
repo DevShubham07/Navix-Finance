@@ -70,15 +70,25 @@ public class RecoveryAgencyFirewall extends OncePerRequestFilter {
             "/api/customers/export",
             "/api/loan/payu-review");
 
+    private static final org.springframework.web.util.UrlPathHelper PATHS = new org.springframework.web.util.UrlPathHelper();
+
     private static final ObjectMapper JSON = new ObjectMapper().registerModule(new JavaTimeModule());
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         CurrentActor actor = ActorContext.get();
-        String path = request.getRequestURI();
-        if (actor == null || !CollectionStage.isRecoveryRole(actor.role()) || !path.startsWith("/api/")
-                || allowed(path)) {
+        if (actor == null || !CollectionStage.isRecoveryRole(actor.role())) {
+            chain.doFilter(request, response);
+            return;
+        }
+        // Match on the path Spring MVC will actually route — DECODED, normalised, ';' parameters removed —
+        // never the raw URI, where "/api/customers/%65xport" would slip past the "/api/customers/export"
+        // refusal and still be dispatched to it. The agency's paths never need percent-encoding or matrix
+        // parameters, so a raw URI carrying either is refused outright.
+        String raw = request.getRequestURI();
+        String path = PATHS.getPathWithinApplication(request);
+        if (raw.indexOf('%') < 0 && raw.indexOf(';') < 0 && (!path.startsWith("/api/") || allowed(path))) {
             chain.doFilter(request, response);
             return;
         }
