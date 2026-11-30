@@ -76,6 +76,7 @@ class MandateJourneyTest {
         profile.setApplicationId(APP);
         profile.setSalaryAccountNumber("123456789012");
         profile.setSalaryIfsc("HDFC0001234");
+        profile.setAadhaar("999941057058"); // taken at intake (else the journey holds on OFFER_AADHAAR)
 
         lenient().when(applicationRepo.findById(APP)).thenReturn(Optional.of(app));
         lenient().when(applicationRepo.save(any())).thenAnswer(i -> i.getArgument(0));

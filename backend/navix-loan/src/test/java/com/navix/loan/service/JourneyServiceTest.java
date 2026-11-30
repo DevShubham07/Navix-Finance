@@ -386,8 +386,49 @@ class JourneyServiceTest {
                 new com.navix.loan.entity.ApplicationReference()));
 
         assertThat(journey.current(APP).steps())
-                .doesNotContain("OFFER_DIGILOCKER", "OFFER_SELFIE", "OFFER_ADDRESS", "OFFER_REFERENCES", "OFFER_ESIGN");
-        assertThat(journey.current(APP).total()).isEqualTo(7);
+                .doesNotContain("OFFER_DIGILOCKER", "OFFER_REFERENCES", "OFFER_ESIGN", "OFFER_AADHAAR")
+                // Selfie and geo address are walked on every reborrow (never carried).
+                .contains("OFFER_SELFIE", "OFFER_ADDRESS");
+        assertThat(journey.current(APP).total()).isEqualTo(9);
+    }
+
+    @Test
+    void aReborrowWithNoAadhaarNumberIsHeldOnTheAadhaarStepWhateverThePointerSays() {
+        app.setStatus(ApplicationStatus.SANCTIONED);
+        app.setReappliedFrom(99L);
+        app.setAmountRequested(1_500_000L);
+        app.setJourneyStep("OFFER_SUMMARY");
+        when(profileRepository.findByApplicationId(APP)).thenReturn(Optional.of(new CustomerProfile()));
+        when(verificationRepository.findByApplicationIdOrderByIdAsc(APP)).thenReturn(List.of(
+                check(ApplicationVerificationService.AADHAAR)));
+        when(referenceRepository.findByApplicationIdOrderBySlotAsc(APP)).thenReturn(List.of(
+                new com.navix.loan.entity.ApplicationReference(),
+                new com.navix.loan.entity.ApplicationReference()));
+
+        var view = journey.current(APP);
+        assertThat(view.step()).isEqualTo("OFFER_AADHAAR");
+        assertThat(view.route()).isEqualTo("/loan/aadhaar");
+        assertThat(view.steps()).contains("OFFER_AADHAAR", "OFFER_SELFIE", "OFFER_ADDRESS");
+    }
+
+    @Test
+    void theAadhaarStepStaysListedOnceTheNumberIsTaken() {
+        app.setStatus(ApplicationStatus.SANCTIONED);
+        app.setReappliedFrom(99L);
+        app.setAmountRequested(1_500_000L);
+        CustomerProfile p = new CustomerProfile();
+        p.setAadhaar("234123412346");
+        when(profileRepository.findByApplicationId(APP)).thenReturn(Optional.of(p));
+        when(verificationRepository.findByApplicationIdOrderByIdAsc(APP)).thenReturn(List.of(
+                check(ApplicationVerificationService.AADHAAR),
+                check(ApplicationVerificationService.AADHAAR_NUMBER)));
+        when(referenceRepository.findByApplicationIdOrderBySlotAsc(APP)).thenReturn(List.of(
+                new com.navix.loan.entity.ApplicationReference(),
+                new com.navix.loan.entity.ApplicationReference()));
+
+        var view = journey.current(APP);
+        assertThat(view.step()).isEqualTo("OFFER_SELFIE");
+        assertThat(view.steps()).contains("OFFER_AADHAAR");
     }
 
     // ---- V74: staff "send the customer a link" reopen -----------------------

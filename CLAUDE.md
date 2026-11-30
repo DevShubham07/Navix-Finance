@@ -302,8 +302,10 @@ mandate, then re-invite). Not built: UPI AutoPay, mandate amendment, settlement 
 
 **Reborrow.** `ApplicationFlowService.reborrow` mints a **new** application for a borrower with a
 **CLOSED** loan (else `NO_PRIOR_LOAN`), reusing the saved profile — salary day, KYC, sanction
-ceiling, DigiLocker/selfie/address evidence, references, disbursal account. Never carried: the
-eSign. Standing (`isDisqualifiedByHistory`: repaid > 5 days late or never fully repaid) is the
+ceiling, DigiLocker evidence, references, disbursal account. Never carried: the
+eSign, the **selfie** and the **geo address** (retaken on every reborrow), and the Aadhaar number — the
+reborrow's offer journey asks for it (`OFFER_AADHAAR`, `/loan/aadhaar`) and compares it with the earlier
+sanctioned file (mismatch → `FRAUD_REJECTED` under `bre-aadhaar-mismatch-reject`). Standing (`isDisqualifiedByHistory`: repaid > 5 days late or never fully repaid) is the
 **only** gate — disqualified → auto-reject (`PAST_DELINQUENCY`, no time box, bypassed only by an
 ADMIN one-use **reapply allowance**); clean → `PRE_APPROVED` → `SANCTIONED` via
 `carryOverForReapply`. The best unlocked **repay-now discount** offer is pinned on the new file.
@@ -347,10 +349,10 @@ Seam: `frontend/src/lib/api/live-journey.ts`. The borrower can only call borrowe
      full number; the borrower sees only "rejected".
 4. **Credit** — `KYC_PENDING` → Credit Head assigns → the Executive's decision is final (§5).
 5. **Phase-3 offer journey (`/loan/*`, `SANCTIONED`)** — `amount` (≤ sanctioned ceiling) →
-   `repayment-date` (preselected, locked) → `digilocker` (manual Aadhaar upload fallback; 5 consent
+   `repayment-date` (preselected, locked) → `aadhaar` (only when the file has no number — a reborrow) → `digilocker` (manual Aadhaar upload fallback; 5 consent
    sessions/24 h) → `references` (two; OTP-confirmed when `reference-otp` is on) → `summary` →
    `selfie` (Digitap Face Liveness v4, Signzy liveness fallback; never blocks) → `address` (geolocation
-   reverse-geocode + typed fallback) → `sanction-letter` (KFS PDF + Aadhaar eSign redirect, drawn
+   reverse-geocode, **mandatory** — no typed fallback; `LOCATION_REQUIRED` without coordinates) → `sanction-letter` (KFS PDF + Aadhaar eSign redirect, drawn
    signature fallback) → `sanctioned` 🎉 → `disbursal-account` (confirm the salary account or enter a
    new one — either way a ₹1 penny drop runs unless this account was already verified on the file;
    3 fails, provider errors included, = 12 h lock; cancelled-cheque/passbook fallback) → `mandate` (Digio, only when

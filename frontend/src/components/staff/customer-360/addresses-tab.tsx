@@ -70,6 +70,18 @@ export function AddressesTab({ detail, customerId, applicationId }: TabCtx) {
             <Field label="Resolved address" className="col-span-2">
               {s(check.derived?.address ?? check.derived?.manualAddress)}
             </Field>
+            {typeof check.derived?.latitude === "number" && typeof check.derived?.longitude === "number" ? (
+              <Field label="Geo tag" mono className="col-span-2">
+                <a
+                  href={`https://www.google.com/maps?q=${check.derived.latitude},${check.derived.longitude}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-navy hover:underline"
+                >
+                  {(check.derived.latitude as number).toFixed(6)}, {(check.derived.longitude as number).toFixed(6)}
+                </a>
+              </Field>
+            ) : null}
           </FieldGrid>
         ) : (
           <EmptyState title="Address check not run" className="py-4" />

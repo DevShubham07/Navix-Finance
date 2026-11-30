@@ -99,10 +99,22 @@ public class ApplicationVerificationController {
     @PostMapping("/address")
     public ApiResponse<StepResult> address(@PathVariable Long id, @RequestBody AddressVerifyRequest req) {
         authorize(id);
-        if (req.latitude() != null && req.longitude() != null) {
-            return ApiResponse.ok(verification.verifyAddress(id, req.latitude(), req.longitude()));
+        // Geo tagging is mandatory: the typed-address fallback is retired, so no coordinates, no step.
+        if (req.latitude() == null || req.longitude() == null) {
+            throw new BusinessException("LOCATION_REQUIRED",
+                    "Allow location access on this device to verify your current address.");
         }
-        return ApiResponse.ok(verification.recordManualAddress(id, req.manualAddress()));
+        return ApiResponse.ok(verification.verifyAddress(id, req.latitude(), req.longitude()));
+    }
+
+    /** Offer journey: the Aadhaar number of a borrower whose file has none (a reborrow). */
+    @PostMapping("/aadhaar-number")
+    public ApiResponse<StepResult> aadhaarNumber(@PathVariable Long id, @RequestBody AadhaarNumberRequest req) {
+        authorize(id);
+        return ApiResponse.ok(forReader(verification.confirmOfferAadhaar(id, req.aadhaar())));
+    }
+
+    public record AadhaarNumberRequest(String aadhaar) {
     }
 
     @PostMapping("/digilocker/init")

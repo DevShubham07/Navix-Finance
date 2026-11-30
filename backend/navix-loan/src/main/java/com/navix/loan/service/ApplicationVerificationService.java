@@ -82,6 +82,12 @@ public class ApplicationVerificationService {
     public static final String ADDRESS = "ADDRESS";
     public static final String DIGILOCKER = "DIGILOCKER";
     public static final String AADHAAR = "AADHAAR";
+    /**
+     * The Aadhaar number typed on the offer journey (OFFER_AADHAAR) by a borrower whose file has none —
+     * a reborrow, whose profile copy deliberately leaves the number behind. Compared against the
+     * customer's earlier sanctioned file; also the marker that keeps the step in the journey list.
+     */
+    public static final String AADHAAR_NUMBER = "AADHAAR_NUMBER";
     /** The Aadhaar face photo (from DigiLocker), stored so the selfie step can 1:1 face-match it. */
     public static final String AADHAAR_PHOTO = "AADHAAR_PHOTO";
     public static final String BUREAU = "BUREAU";
@@ -676,6 +682,9 @@ public class ApplicationVerificationService {
             profileRepo.save(profile);
             Map<String, Object> failDerived = new LinkedHashMap<>();
             failDerived.put("providerError", true);
+            // The geo tag itself is captured even when the geocoder is down.
+            failDerived.put("latitude", lat);
+            failDerived.put("longitude", lng);
             return view(upsert(appId, ADDRESS, REVIEW, "DIGITAP", null, ref, null, null, null, failDerived,
                     "We couldn't verify your address right now — you can continue; our team will review it."));
         }
@@ -696,6 +705,8 @@ public class ApplicationVerificationService {
         profileRepo.save(profile);
 
         Map<String, Object> derived = new LinkedHashMap<>();
+        derived.put("latitude", lat);
+        derived.put("longitude", lng);
         derived.put("withinIndia", r.withinIndia());
         derived.put("state", r.state());
         derived.put("pincode", r.pincode());
@@ -713,20 +724,109 @@ public class ApplicationVerificationService {
         return out;
     }
 
-    /** Manual address fallback when geolocation is unavailable — recorded for approver review. */
+    /**
+     * The offer-journey Aadhaar step (OFFER_AADHAAR): a borrower whose file carries no Aadhaar number —
+     * every reborrow, since {@code copyProfileForReborrow} leaves it behind — types it once. It is
+     * compared with the number on the customer's latest earlier sanctioned file (or, failing that, the
+     * masked Aadhaar of the carried DigiLocker row). A disagreement is the {@code aadhaar-mismatch-reject}
+     * BRE rule: on → FRAUD_REJECTED, off → REVIEW evidence. Nothing earlier to compare with → REVIEW.
+     */
     @Transactional
-    public StepResult recordManualAddress(Long appId, String manualAddress) {
-        if (manualAddress == null || manualAddress.isBlank()) {
-            throw new BusinessException("ADDRESS_REQUIRED", "Provide coordinates or a manual address");
+    public StepResult confirmOfferAadhaar(Long appId, String aadhaar) {
+        LoanApplication app = requireApplication(appId);
+        if (app.getStatus() != ApplicationStatus.SANCTIONED) {
+            throw new BusinessException("NOT_APPLICABLE", "This offer isn't ready");
+        }
+        String digits = com.navix.common.util.Aadhaar.normalize(aadhaar);
+        if (digits == null || !com.navix.common.util.Aadhaar.isValid(digits)) {
+            throw new BusinessException("INVALID_AADHAAR",
+                    "Enter a valid 12-digit Aadhaar number — please check it against your card.");
         }
         CustomerProfile profile = profile(appId);
-        profile.setAddress(manualAddress);
-        profile.setAddressVerified(Boolean.FALSE);
+        if (!isBlank(profile.getAadhaar()) || verificationRepo.findByApplicationIdAndCheckType(appId, AADHAAR_NUMBER).isPresent()) {
+            throw new BusinessException("AADHAAR_LOCKED",
+                    "Your Aadhaar number is already on file and can no longer be changed.");
+        }
+        String masked = com.navix.common.util.Masking.maskAadhaar(digits);
+        String prior = priorAadhaarOf(app);
+        String mismatch;
+        String source;
+        if (prior != null) {
+            source = "previous application";
+            mismatch = prior.equals(digits) ? null
+                    : "entered " + masked + ", previous application " + com.navix.common.util.Masking.maskAadhaar(prior);
+        } else {
+            source = "DigiLocker record";
+            String carriedMasked = carriedMaskedAadhaar(appId);
+            mismatch = com.navix.common.util.Aadhaar.matchesMasked(digits, carriedMasked)
+                    == com.navix.common.util.Aadhaar.MaskMatch.MISMATCH
+                    ? "entered " + masked + ", DigiLocker record " + carriedMasked.trim() : null;
+            if (isBlank(carriedMasked)) {
+                source = null;
+            }
+        }
+        profile.setAadhaar(digits);
         profileRepo.save(profile);
+        changeLogger.logIfChanged(app.getCustomerId(), appId, "aadhaar", null, masked);
+
+        boolean reject = mismatch != null && bre.isOn(BreRuleCatalog.AADHAAR_MISMATCH);
         Map<String, Object> derived = new LinkedHashMap<>();
-        derived.put("manualAddress", manualAddress);
-        return view(upsert(appId, ADDRESS, REVIEW, "DhanBoost", null, ref(appId, ADDRESS),
-                null, null, null, derived, "Manual address — pending review"));
+        derived.put("aadhaar", masked);
+        derived.put("comparedWith", source);
+        String status;
+        String message;
+        if (mismatch != null) {
+            derived.put("aadhaarMismatch", true);
+            if (reject) {
+                derived.put("applicationRejected", true);
+            }
+            status = reject ? FAIL : REVIEW;
+            message = "Aadhaar mismatch: " + mismatch;
+        } else if (source == null) {
+            status = REVIEW;
+            message = "Aadhaar number entered — no earlier number on file to compare";
+        } else {
+            status = PASS;
+            message = "Aadhaar number matches the " + source;
+        }
+        StepResult out = view(upsert(appId, AADHAAR_NUMBER, status, "SYSTEM", null, ref(appId, AADHAAR_NUMBER),
+                null, null, null, derived, message));
+        if (reject) {
+            rejectForAadhaarMismatch(appId, source, mismatch);
+        }
+        return out;
+    }
+
+    /** The Aadhaar number on the customer's latest earlier sanctioned file, if any. */
+    private String priorAadhaarOf(LoanApplication app) {
+        List<Long> ids = applicationRepo.findByCustomerId(app.getCustomerId()).stream()
+                .filter(a -> !a.getId().equals(app.getId()) && a.getSanctionedAmountPaise() != null)
+                .map(LoanApplication::getId)
+                .toList();
+        if (ids.isEmpty()) {
+            return null;
+        }
+        return profileRepo.findByApplicationIdIn(ids).stream()
+                .filter(p -> !isBlank(p.getAadhaar()))
+                .max(java.util.Comparator.comparing(CustomerProfile::getApplicationId))
+                .map(CustomerProfile::getAadhaar)
+                .orElse(null);
+    }
+
+    /** {@code maskedAadhaar} from this file's (carried) DigiLocker AADHAAR row, or null. */
+    private String carriedMaskedAadhaar(Long appId) {
+        return verificationRepo.findByApplicationIdAndCheckType(appId, AADHAAR)
+                .map(ApplicationVerification::getDerived)
+                .filter(json -> !isBlank(json))
+                .map(json -> {
+                    try {
+                        String v = objectMapper.readTree(json).path("maskedAadhaar").asText(null);
+                        return isBlank(v) ? null : v;
+                    } catch (Exception unreadable) {
+                        return null;
+                    }
+                })
+                .orElse(null);
     }
 
     /**
@@ -3577,15 +3677,19 @@ public class ApplicationVerificationService {
             } else if (BUREAU.equals(type)) {
                 // The credit score and tradeline aggregates are staff-only; only the KBA question state is theirs.
                 safe.keySet().removeIf(k -> !k.startsWith("bureauChallenge"));
+            } else if (AADHAAR_NUMBER.equals(type)) {
+                // Never which file it was compared with or that it disagreed — only the reject flag.
+                safe.keySet().retainAll(Set.of("applicationRejected"));
             }
         }
+        String message = AADHAAR_NUMBER.equals(type) ? "Aadhaar number saved" : step.message();
         if (PENNY_DROP.equals(type)) {
             nameMatch = null;
         }
         if (BUREAU.equals(type)) {
             score = null;
         }
-        return new StepResult(type, step.status(), step.message(), safe,
+        return new StepResult(type, step.status(), message, safe,
                 step.provider(), step.providerTxnId(), step.clientRefNum(),
                 nameMatch, score, step.checkedAt(), step.reopenedAt());
     }

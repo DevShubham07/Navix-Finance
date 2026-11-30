@@ -1558,7 +1558,18 @@ class ApplicationFlowServiceTest {
         aadhaar.setApplicationId(10L);
         aadhaar.setCheckType(ApplicationVerificationService.AADHAAR);
         aadhaar.setStatus(ApplicationVerificationService.PASS);
-        when(verificationRepository.findByApplicationIdOrderByIdAsc(10L)).thenReturn(List.of(aadhaar));
+        // Selfie and geo address are retaken on every reborrow, so neither is carried.
+        ApplicationVerification selfie = new ApplicationVerification();
+        selfie.setCheckType(ApplicationVerificationService.SELFIE);
+        ApplicationVerification address = new ApplicationVerification();
+        address.setCheckType(ApplicationVerificationService.ADDRESS);
+        when(verificationRepository.findByApplicationIdOrderByIdAsc(10L)).thenReturn(List.of(aadhaar, selfie, address));
+        // …but the DigiLocker face crop is, so the retaken selfie can still be face-matched.
+        com.navix.loan.entity.ApplicationDocument facePhoto = new com.navix.loan.entity.ApplicationDocument();
+        facePhoto.setDocType(ApplicationVerificationService.AADHAAR_PHOTO);
+        facePhoto.setS3ObjectKey("applications/10/AADHAAR_PHOTO.jpg");
+        org.mockito.Mockito.lenient().when(documentRepository.findFirstByApplicationIdAndDocTypeOrderByIdDesc(
+                10L, ApplicationVerificationService.AADHAAR_PHOTO)).thenReturn(Optional.of(facePhoto));
 
         LoanApplication out = flow.reborrow();
 
@@ -1577,6 +1588,11 @@ class ApplicationFlowServiceTest {
         verify(verificationRepository).save(copied.capture());
         assertThat(copied.getValue().getCheckType()).isEqualTo(ApplicationVerificationService.AADHAAR);
         assertThat(copied.getValue().getMessage()).contains("Carried over from application 10");
+        ArgumentCaptor<com.navix.loan.entity.ApplicationDocument> doc =
+                ArgumentCaptor.forClass(com.navix.loan.entity.ApplicationDocument.class);
+        verify(documentRepository).save(doc.capture());
+        assertThat(doc.getValue().getDocType()).isEqualTo(ApplicationVerificationService.AADHAAR_PHOTO);
+        assertThat(doc.getValue().getS3ObjectKey()).isEqualTo("applications/10/AADHAAR_PHOTO.jpg");
     }
 
     @Test

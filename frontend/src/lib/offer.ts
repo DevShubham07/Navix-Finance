@@ -13,6 +13,7 @@ import { useLiveApplication } from "@/lib/api/live-journey";
 export const OFFER_STEPS: Array<{ seg: string; step: string; label: string }> = [
   { seg: "amount", step: "OFFER_AMOUNT", label: "Choose your amount" },
   { seg: "repayment-date", step: "OFFER_REPAYMENT_DATE", label: "Repayment date" },
+  { seg: "aadhaar", step: "OFFER_AADHAAR", label: "Your Aadhaar number" },
   { seg: "digilocker", step: "OFFER_DIGILOCKER", label: "Verify with DigiLocker" },
   { seg: "references", step: "OFFER_REFERENCES", label: "Your references" },
   { seg: "summary", step: "OFFER_SUMMARY", label: "Loan summary" },
@@ -49,9 +50,11 @@ export const OFFER_SEGMENTS = new Set(OFFER_STEPS.map((s) => s.seg));
  * `getServerSnapshot` makes every render produce a "new" value — an infinite update loop that
  * crashed `LoanLayout` and blanked every `/loan/*` route.
  */
-// The mandate and account-aggregator steps are flag-gated server-side, so the server's list is the only
-// thing that may add them; leaving them out here means they appear a moment late, never when they should not exist.
-const ALL_SEGMENTS: readonly string[] = OFFER_STEPS.filter((s) => s.seg !== "mandate" && s.seg !== "account-aggregator").map((s) => s.seg);
+// The mandate, account-aggregator and aadhaar (reborrow-only) steps are conditional server-side, so the
+// server's list is the only thing that may add them; leaving them out here means they appear a moment late,
+// never when they should not exist.
+const CONDITIONAL_SEGMENTS = new Set(["mandate", "account-aggregator", "aadhaar"]);
+const ALL_SEGMENTS: readonly string[] = OFFER_STEPS.filter((s) => !CONDITIONAL_SEGMENTS.has(s.seg)).map((s) => s.seg);
 
 let applicableSegments: string[] | null = null;
 

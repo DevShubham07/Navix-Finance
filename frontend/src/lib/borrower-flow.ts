@@ -15,12 +15,3 @@ export function preferredApprovedAmountPaise(value: {
 }): number | null {
   return value.sanctionedAmountPaise ?? null;
 }
-
-/** A geo attempt must resolve an address before the borrower can skip manual entry. */
-export function needsManualAddressFallback(result: {
-  status: string;
-  derived?: Record<string, unknown>;
-}): boolean {
-  return result.status !== "PASS" || typeof result.derived?.address !== "string"
-    || result.derived.address.trim().length === 0;
-}

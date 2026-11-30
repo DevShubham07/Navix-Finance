@@ -505,7 +505,7 @@ public class CustomerService {
             "AADHAAR", Set.of("fullName", "dob", "gender", "maskedAadhaar", "address", "addressLine",
                     "landmark", "city", "district", "state", "pincode", "country", "aadhaarMismatch"),
             "DIGILOCKER", Set.of("status", "completed", "failed"),
-            "ADDRESS", Set.of("address", "manualAddress", "district", "state", "pincode", "country",
+            "ADDRESS", Set.of("address", "manualAddress", "latitude", "longitude", "district", "state", "pincode", "country",
                     "withinIndia", "confidenceScore"),
             "EMPLOYMENT", Set.of("found", "employed", "employedAtDeclaredEmployer", "employerName",
                     "declaredEmployer", "dateOfJoining", "dateOfExit", "tenureMonths",
