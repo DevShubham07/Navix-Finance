@@ -345,6 +345,12 @@ public class CollectionPaymentService {
                     .orElseThrow(() -> new BusinessException("SETTLEMENT_NOT_FOUND",
                             "That settlement is not open on this case"));
         }
+        // A newer proposal sitting next to an already-approved figure must not block paying the approved
+        // one: when exactly one is APPROVED, that is the operative settlement.
+        List<Settlement> approved = live.stream().filter(s -> s.getStatus() == SettlementStatus.APPROVED).toList();
+        if (live.size() > 1 && approved.size() == 1) {
+            return approved.get(0).getId();
+        }
         if (live.size() != 1) {
             throw new BusinessException("SETTLEMENT_REQUIRED",
                     live.isEmpty()

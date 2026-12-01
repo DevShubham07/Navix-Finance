@@ -80,6 +80,17 @@ export function RecordPaymentCard({ caseId, onRaised }: { caseId: string; onRais
   const [proofFile, setProofFile] = React.useState<File | null>(null);
   // Null while the box is empty, a lone ".", or zero — submit stays disabled until it is an amount.
   const rupees = parsePositiveRupees(amount);
+  // A case can hold more than one open settlement (an approved figure plus a newer proposal); the
+  // server then needs to be told which one a settlement payment pays.
+  const [settlementId, setSettlementId] = React.useState("");
+  const settlementsQ = useQuery({
+    queryKey: ["collections-settlements"],
+    queryFn: collectionsApi.listSettlements,
+    enabled: kind === "SETTLEMENT",
+  });
+  const openSettlements = (settlementsQ.data ?? []).filter(
+    (st) => st.collectionCaseId === caseId && st.status !== "REJECTED",
+  );
 
   const raise = useMutation({
     mutationFn: async (value: number) =>
@@ -90,6 +101,7 @@ export function RecordPaymentCard({ caseId, onRaised }: { caseId: string; onRais
         txnRef: txnRef.trim() || undefined,
         // An attached screenshot is the proof; the note box is the fallback when there is none.
         proofRef: proofFile ? await uploadPaymentProof(proofFile) : proofRef.trim() || undefined,
+        settlementId: kind === "SETTLEMENT" && settlementId ? settlementId : undefined,
       }),
     onSuccess: (data) => {
       setAmount("");
@@ -123,6 +135,20 @@ export function RecordPaymentCard({ caseId, onRaised }: { caseId: string; onRais
           options={COLLECTION_PAYMENT_KINDS.map((k) => ({ value: k.value, label: k.label }))}
         />
         {hint && <p className="-mt-1 mb-3 text-xs text-muted">{hint}</p>}
+        {kind === "SETTLEMENT" && openSettlements.length > 1 && (
+          <Select
+            label="Which settlement does this pay?"
+            value={settlementId}
+            onChange={(e) => setSettlementId(e.target.value)}
+            options={[
+              { value: "", label: "The approved one (if there is exactly one)" },
+              ...openSettlements.map((st) => ({
+                value: st.id,
+                label: `${paiseToINR(st.settlementAmountPaise ?? 0)} · ${st.status === "APPROVED" ? "Approved" : "Proposed"} ${formatDateTime(st.createdAt)}`,
+              })),
+            ]}
+          />
+        )}
         <Input
           label="Amount (₹)"
           inputMode="decimal"

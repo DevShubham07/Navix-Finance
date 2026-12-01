@@ -131,6 +131,41 @@ class CollectionPaymentServiceTest {
         assertThat(v.status()).isEqualTo(CollectionPaymentStatus.PENDING_ACCOUNTANT.name());
     }
 
+    /** Production 2026-12-01: an approved settlement plus a newer proposal left the case unpayable. */
+    @Test
+    void withAnApprovedAndAProposedSettlementThePaymentGoesAgainstTheApprovedOne() {
+        ActorContext.set(OFFICER);
+        when(caseRepository.findById(caseId)).thenReturn(Optional.of(openCase()));
+        Settlement approved = settlement(SettlementStatus.APPROVED);
+        Settlement proposed = settlement(SettlementStatus.PROPOSED);
+        proposed.setId(UUID.randomUUID());
+        when(settlementRepository.findByCollectionCaseId(caseId)).thenReturn(List.of(proposed, approved));
+        when(settlementRepository.findById(settlementId)).thenReturn(Optional.of(approved));
+        when(paymentRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+
+        CollectionPaymentView v = service.raise(caseId, CollectionPaymentKind.SETTLEMENT,
+                500_000L, LocalDate.now(), "UTR-4", null, null);
+
+        assertThat(v.settlementId()).isEqualTo(settlementId);
+        assertThat(v.status()).isEqualTo(CollectionPaymentStatus.PENDING_ACCOUNTANT.name());
+    }
+
+    /** Two proposals and nothing approved: the officer has to say which one. */
+    @Test
+    void withTwoProposalsAndNoneApprovedTheOfficerMustChoose() {
+        ActorContext.set(OFFICER);
+        when(caseRepository.findById(caseId)).thenReturn(Optional.of(openCase()));
+        Settlement other = settlement(SettlementStatus.PROPOSED);
+        other.setId(UUID.randomUUID());
+        when(settlementRepository.findByCollectionCaseId(caseId))
+                .thenReturn(List.of(settlement(SettlementStatus.PROPOSED), other));
+
+        assertThatThrownBy(() -> service.raise(caseId, CollectionPaymentKind.SETTLEMENT,
+                500_000L, LocalDate.now(), null, null, null))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("more than one open settlement");
+    }
+
     /** "Settlement" must not become a way to write down a balance nobody agreed to. */
     @Test
     void aSettlementPaymentWithNoSettlementOnTheCaseIsRefused() {
