@@ -7,9 +7,10 @@
  * Pure builders are exported for the unit test; `downloadReport` is the one side-effecting entry.
  */
 
-import type { ReportCell, ReportColumnType, ReportData } from "@/lib/api/applications";
+import { ApplicationApiError, type ReportCell, type ReportColumnType, type ReportData } from "@/lib/api/applications";
+import { currentActingRole } from "@/lib/auth/working-role";
 import { formatDate, formatDateTime } from "@/lib/utils";
-import { csvCell, exportCsvText, exportReportPdf, type ExportActor } from "./exporters";
+import { csvCell, exportCsvText, exportReportPdf, triggerDownload, type ExportActor } from "./exporters";
 
 const INR = new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const COUNT = new Intl.NumberFormat("en-IN");
@@ -114,6 +115,43 @@ export function buildReportCsv(r: ReportData, actor: ExportActor, generatedAt: s
     for (const n of r.notes) out.push(line(n));
   }
   return out.join("\n");
+}
+
+const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+/**
+ * Download one report as a typed .xlsx. The workbook is built by the server (`GET /api/reports/{key}/xlsx`,
+ * same authz as the JSON report), so money and dates are real cells; this only fetches and saves it.
+ */
+export async function downloadReportXlsx(key: string, range?: { from?: string; to?: string }): Promise<void> {
+  const qs = new URLSearchParams();
+  if (range?.from) qs.set("from", range.from);
+  if (range?.to) qs.set("to", range.to);
+  const acting = currentActingRole();
+  let res: Response;
+  try {
+    res = await fetch(`/api/staff/reports/${encodeURIComponent(key)}/xlsx${qs.toString() ? `?${qs}` : ""}`, {
+      headers: { Accept: XLSX_MIME, ...(acting ? { "X-Acting-Role": acting } : {}) },
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+  } catch (e) {
+    throw new ApplicationApiError(e instanceof Error ? e.message : "Network error reaching the server.", "NETWORK_ERROR", 0);
+  }
+  if (!res.ok) {
+    let code = "HTTP_" + res.status;
+    let message = "The Excel download failed.";
+    try {
+      const body = await res.json();
+      code = body?.error?.code ?? code;
+      message = body?.error?.message ?? body?.message ?? message;
+    } catch {
+      // not JSON - keep the generic message
+    }
+    throw new ApplicationApiError(message, code, res.status, res.headers.get("X-Request-Id") ?? undefined);
+  }
+  const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? `${key}.xlsx`;
+  triggerDownload(await res.blob(), name, XLSX_MIME);
 }
 
 /** Download one generated report as CSV or as the branded PDF. */

@@ -643,6 +643,15 @@ export interface ProfileView {
    * ADMIN read it unmasked by product decision; a borrower sees their own. Null before V75.
    */
   aadhaar?: string | null;
+  /** Structured communication address (V114); house number null = not filled in yet. */
+  commHouseNo?: string | null;
+  commBuilding?: string | null;
+  commStreet?: string | null;
+  commLandmark?: string | null;
+  commCity?: string | null;
+  commDistrict?: string | null;
+  commState?: string | null;
+  commPincode?: string | null;
   nameMatchScore?: number | null;
   /** Phase 1 intake — also what the wizard re-hydrates from on another device (revamp.md C1). */
   officialEmail?: string | null;
@@ -655,6 +664,32 @@ export interface ProfileView {
   pepDeclaredAt?: string | null;
   creditBriefSummary?: string | null;
   creditBriefGeneratedAt?: string | null;
+}
+
+/** Structured communication address — house number + 6-digit PIN are required, the rest optional. */
+export interface CommAddress {
+  houseNo: string;
+  building?: string | null;
+  street?: string | null;
+  landmark?: string | null;
+  city?: string | null;
+  district?: string | null;
+  state?: string | null;
+  pincode: string;
+}
+
+/** Old cases missing the Aadhaar number / structured address (never carries the number itself). */
+export interface ProfileCompletionStatus {
+  aadhaarMissing: boolean;
+  addressMissing: boolean;
+  prefill: {
+    addressLine: string | null;
+    landmark: string | null;
+    city: string | null;
+    district: string | null;
+    state: string | null;
+    pincode: string | null;
+  } | null;
 }
 
 /** What the borrower submits for their KYC profile (all fields optional). */
@@ -1500,6 +1535,14 @@ export const borrowerApi = {
    * REVIEW_PENDING (past delinquency → held for KYC review). Throws NO_PRIOR_LOAN / ACTIVE_LOAN.
    */
   reborrow: () => bff<ApplicationView>(`${BORROWER_BASE}/reborrow`, "POST"),
+
+  /** What an old case still lacks (Aadhaar number / structured address); customer from the session. */
+  profileCompletion: () => bff<ProfileCompletionStatus>(`${BORROWER_BASE}/profile-completion`, "GET"),
+  /** Add the Aadhaar number (Verhoeff-checked, locked once set; 5 tries per day). Same reply whatever staff later see. */
+  completeAadhaar: (aadhaar: string) =>
+    bff<{ saved: boolean }>(`${BORROWER_BASE}/profile-completion/aadhaar`, "POST", { aadhaar }),
+  saveCommAddress: (address: CommAddress) =>
+    bff<{ saved: boolean }>(`${BORROWER_BASE}/profile-completion/address`, "PUT", address),
 
   /** DRAFT -> KYC_PENDING. */
   submitKyc: (id: number) =>
@@ -2791,6 +2834,12 @@ export const customersApi = {
   /** One customer's full history (profile + applications + loans + payments). */
   get: (customerId: number) => bff<CustomerDetail>(`${CUSTOMERS_BASE}/${customerId}`, "GET"),
 
+  /** Add the Aadhaar number to a customer who has none (ADMIN / Collection roles); staff see the flags. */
+  addAadhaar: (customerId: number, aadhaar: string) =>
+    bff<{ duplicate: boolean; mismatch: boolean }>(`${CUSTOMERS_BASE}/${customerId}/aadhaar`, "POST", { aadhaar }),
+  saveCommAddress: (customerId: number, address: CommAddress) =>
+    bff<{ saved: boolean }>(`${CUSTOMERS_BASE}/${customerId}/comm-address`, "PUT", address),
+
   /** ADMIN corrects a customer's KYC / salary data (non-identity fields); changes are audited. */
   updateProfile: (customerId: number, body: UpdateCustomerInput) =>
     bff<ProfileView>(`${CUSTOMERS_BASE}/${customerId}/profile`, "PUT", body),
@@ -3965,7 +4014,7 @@ function dashQs(p: DashParams, extra?: Record<string, string | number | undefine
 
 /** `GET /api/dashboard/recovery` — mirrors `RecoveryDashboardService.Recovery`. Money is paise. */
 export interface DashRecovery {
-  /** First DPD on which a case may be sent to Recovery (8 = more than 7 days past due). */
+  /** First DPD on which a case may be sent to Recovery (7 = more than 6 days past due). */
   recoveryStartDpd: number;
   asOf: string;
   from: string;
@@ -4752,6 +4801,13 @@ export interface WorklistRow {
   recoveryOfficerName?: string | null;
   /** When the case was sent to Recovery; null = Collection stage. */
   sentToRecoveryAt?: string | null;
+  /** The customer's newest mandate (ACTIVE, PENDING_AUTHORIZATION, ..., CANCELLED); null = none, and always null for the recovery agency. */
+  mandateStatus?: string | null;
+  /** The loan's newest NACH debit status; null = none, and always null for the recovery agency. */
+  lastDebitStatus?: string | null;
+  lastDebitAt?: string | null;
+  /** An OPEN / IN_PROGRESS complaint exists for this loan or customer. */
+  openComplaint?: boolean;
 }
 
 export interface CaseDetailView {
@@ -4773,15 +4829,19 @@ export interface CaseDetailView {
   sentToRecoveryByName?: string | null;
 }
 
-/** One send to / recall from Recovery (the case's stage trail). */
+/** One action on a case (the case's audit trail: send/recall, assignment, payment, settlement, debit, ...). */
 export interface StageEventView {
-  action: "SENT_TO_RECOVERY" | "RECALLED";
+  action: string;
   dpd: number;
   actorId: number | null;
   actorName: string | null;
   actorRole: string | null;
   note: string | null;
   at: string;
+  fromOfficerId?: number | null;
+  fromOfficerName?: string | null;
+  toOfficerId?: number | null;
+  toOfficerName?: string | null;
 }
 
 export interface RecoveryHandoverResult {
@@ -5008,7 +5068,7 @@ export const collectionsApi = {
   openCase: (loanId: number) => bff<CaseDetailView>(`${COLLECTIONS_BASE}/cases`, "POST", { loanId }),
   assignOfficer: (caseId: string, officerId: number) =>
     bff<CaseDetailView>(`${COLLECTIONS_BASE}/cases/${caseId}/assign`, "POST", { officerId }),
-  /** Collection Head / Admin: send loans (DPD 8+) to Recovery. Ineligible loans come back in `skipped`. */
+  /** Collection Head / Admin: send loans (DPD 7+) to Recovery. Ineligible loans come back in `skipped`. */
   sendToRecovery: (loanIds: number[], note?: string) =>
     bff<RecoveryHandoverResult>(`${COLLECTIONS_BASE}/recovery/send`, "POST", { loanIds, note: note || null }),
   /** Collection Head / Admin: take a case back from Recovery. `note` (the reason) is required. */
@@ -5228,6 +5288,10 @@ export interface MandateListRow {
   debitedPaise: number;
   debitsInFlight: number;
   lastDebitAt: string | null;
+  /** The bank's / Digio's reject code, shown beside `rejectReason`. */
+  rejectCode: string | null;
+  /** Status of the newest debit on this mandate (SUCCEEDED, FAILED, ...); null = none presented yet. */
+  lastDebitStatus: string | null;
 }
 
 export interface MandateDebitRow {
@@ -5615,3 +5679,96 @@ export const bankAnalysisApi = {
   run: (customerId: number) =>
     bff<BankAnalysisView>(`${BANK_ANALYSIS_BASE}/customers/${customerId}`, "POST"),
 };
+
+// ---------------------------------------------------------------------------
+// Pay link + complaints (Phase 3)
+// ---------------------------------------------------------------------------
+
+export interface PayLinkResult {
+  outstandingPaise: number;
+  overdue: boolean;
+  days: number;
+}
+
+export const COMPLAINT_CATEGORIES: Array<{ value: ComplaintCategory; label: string }> = [
+  { value: "HARASSMENT_CONDUCT", label: "Harassment / staff conduct" },
+  { value: "PAYMENT", label: "A payment" },
+  { value: "CHARGES", label: "Fees or charges" },
+  { value: "DATA_PRIVACY", label: "Data or privacy" },
+  { value: "OTHER", label: "Something else" },
+];
+export type ComplaintCategory = "HARASSMENT_CONDUCT" | "PAYMENT" | "CHARGES" | "DATA_PRIVACY" | "OTHER";
+export type ComplaintStatus = "OPEN" | "IN_PROGRESS" | "RESOLVED" | "CLOSED";
+export const COMPLAINT_STATUSES: ComplaintStatus[] = ["OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED"];
+
+/** What a borrower sees of their own complaint. */
+export interface BorrowerComplaint {
+  ticketNo: string;
+  category: ComplaintCategory;
+  status: ComplaintStatus;
+  loanId: number | null;
+  description: string;
+  createdAt: string;
+  resolution: string | null;
+}
+
+export interface StaffComplaint {
+  id: number;
+  ticketNo: string;
+  customerId: number;
+  loanId: number | null;
+  source: "BORROWER" | "STAFF";
+  category: ComplaintCategory;
+  description: string;
+  againstStaffId: number | null;
+  status: ComplaintStatus;
+  raisedBy: number | null;
+  assignedTo: number | null;
+  assignedToName: string | null;
+  resolution: string | null;
+  slaDueAt: string;
+  resolvedAt: string | null;
+  resolvedBy: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StaffComplaintPage {
+  rows: StaffComplaint[];
+  page: number;
+  size: number;
+  total: number;
+}
+
+export const borrowerComplaintsApi = {
+  raise: (body: { category: ComplaintCategory; loanId?: number; description: string }) =>
+    bff<BorrowerComplaint>("/api/borrower/applications/complaints", "POST", body),
+  mine: () => bff<BorrowerComplaint[]>("/api/borrower/applications/complaints", "GET"),
+};
+
+export const complaintsApi = {
+  list: (p: { status?: string; category?: string; customerId?: number; page?: number; size?: number }) => {
+    const q = new URLSearchParams();
+    if (p.status) q.set("status", p.status);
+    if (p.category) q.set("category", p.category);
+    if (p.customerId != null) q.set("customerId", String(p.customerId));
+    q.set("page", String(p.page ?? 0));
+    q.set("size", String(p.size ?? 25));
+    return bff<StaffComplaintPage>(`${COLLECTIONS_BASE}/complaints?${q.toString()}`, "GET");
+  },
+  create: (body: {
+    customerId: number;
+    loanId?: number;
+    category: ComplaintCategory;
+    description: string;
+    againstStaffId?: number;
+  }) => bff<StaffComplaint>(`${COLLECTIONS_BASE}/complaints`, "POST", body),
+  assign: (id: number, assigneeId: number) =>
+    bff<StaffComplaint>(`${COLLECTIONS_BASE}/complaints/${id}/assign`, "POST", { assigneeId }),
+  setStatus: (id: number, status: ComplaintStatus, resolution?: string) =>
+    bff<StaffComplaint>(`${COLLECTIONS_BASE}/complaints/${id}/status`, "POST", { status, resolution }),
+};
+
+/** Sends the borrower the approved payment reminder (with the pay link). 08:00-19:00 IST, once per case a day. */
+export const sendPayLink = (caseId: string) =>
+  bff<PayLinkResult>(`${COLLECTIONS_BASE}/cases/${caseId}/pay-link`, "POST", {});

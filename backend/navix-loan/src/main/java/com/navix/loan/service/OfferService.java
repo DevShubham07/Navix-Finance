@@ -656,7 +656,7 @@ public class OfferService {
                 grievanceOfficerName, grievanceOfficerPhone, grievanceOfficerEmail,
                 loanMath.feeDiscountPaise(principal, discount),
                 profile != null ? profile.getEmail() : null,
-                profile != null ? profile.getAddress() : null);
+                profile != null ? firstNonBlank(profile.commAddressLine(), profile.getAddress()) : null);
     }
 
     private static String maskAccount(String account) {

@@ -58,6 +58,34 @@ public class CustomerProfile extends BaseAuditEntity {
     @Column(name = "address", length = 400)
     private String address;
 
+    /** Structured communication address (V114), typed by the borrower or staff; the free-text
+     *  {@link #address} above stays the geo-check address. House number is the "is it filled" marker. */
+    @Column(name = "comm_house_no", length = 120)
+    private String commHouseNo;
+    @Column(name = "comm_building", length = 120)
+    private String commBuilding;
+    @Column(name = "comm_street", length = 120)
+    private String commStreet;
+    @Column(name = "comm_landmark", length = 120)
+    private String commLandmark;
+    @Column(name = "comm_city", length = 120)
+    private String commCity;
+    @Column(name = "comm_district", length = 120)
+    private String commDistrict;
+    @Column(name = "comm_state", length = 120)
+    private String commState;
+    @Column(name = "comm_pincode", length = 6)
+    private String commPincode;
+
+    /** The communication address as one comma-separated line (blanks skipped), or null when none is on file. */
+    public String commAddressLine() {
+        String joined = java.util.stream.Stream.of(commHouseNo, commBuilding, commStreet, commLandmark,
+                        commCity, commDistrict, commState, commPincode)
+                .filter(v -> v != null && !v.isBlank())
+                .collect(java.util.stream.Collectors.joining(", "));
+        return joined.isEmpty() ? null : joined;
+    }
+
     @Column(name = "employer", length = 160)
     private String employer;
 

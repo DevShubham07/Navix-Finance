@@ -221,4 +221,22 @@ class DebitAuthorizationTest {
         assertThatThrownBy(() -> service.debit(LOAN, null))
                 .isInstanceOf(BusinessException.class).extracting("code").isEqualTo("DEBIT_DISABLED");
     }
+
+    @Test
+    void presentingAndCancellingADebitAreOnTheCaseTrail() {
+        actAs("COLLECTION_HEAD");
+        service.debit(LOAN, null);
+        verify(collections).recordCaseEvent(eq(theCase), eq("DEBIT_PRESENTED"), any(), any(), any());
+
+        service.cancel(LOAN, 1L);
+        verify(collections).recordCaseEvent(eq(theCase), eq("DEBIT_CANCELLED"), any(), any(), any());
+    }
+
+    @Test
+    void aTrailFailureNeverTurnsAPresentedDebitIntoAnError() {
+        actAs("COLLECTION_HEAD");
+        org.mockito.Mockito.doThrow(new RuntimeException("db down"))
+                .when(collections).recordCaseEvent(any(), any(), any(), any(), any());
+        assertThat(service.debit(LOAN, null).debitId()).isEqualTo(1L);
+    }
 }

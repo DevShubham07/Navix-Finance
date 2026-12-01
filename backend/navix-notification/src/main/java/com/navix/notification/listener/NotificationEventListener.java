@@ -6,6 +6,7 @@ import com.navix.common.notification.RecipientType;
 import com.navix.common.notification.event.LoanNocIssuedEvent;
 import com.navix.common.notification.event.ApplicationTransitionedEvent;
 import com.navix.common.notification.event.CollectionCaseOpenedEvent;
+import com.navix.common.notification.event.ComplaintRaisedEvent;
 import com.navix.common.notification.event.CollectionPaymentDecidedEvent;
 import com.navix.common.notification.event.CollectionPaymentRaisedEvent;
 import com.navix.common.notification.event.BureauQuestionPendingEvent;
@@ -362,6 +363,17 @@ public class NotificationEventListener {
                 .loanId(e.loanId())
                 .caseId(e.caseId())
                 .put("dpd", e.dpd())
+                .build());
+    }
+
+    @Async("notificationExecutor")
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onComplaintRaised(ComplaintRaisedEvent e) {
+        dispatcher.dispatch(NotificationType.COMPLAINT_RAISED, NotificationContext.builder()
+                .customerId(e.customerId())
+                .loanId(e.loanId())
+                .put("ticketNo", e.ticketNo())
+                .put("category", e.category())
                 .build());
     }
 

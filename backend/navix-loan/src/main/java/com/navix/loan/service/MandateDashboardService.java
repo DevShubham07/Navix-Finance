@@ -62,7 +62,8 @@ public class MandateDashboardService {
                              String bankName, String accountLast4, long maximumAmountPaise, String authSubMode,
                              String rejectReason, Instant createdAt, Instant authenticatedAt, Instant cancelledAt,
                              String cancelledBy, String cancelReason, long debitCount, long debitsSucceeded,
-                             long debitedPaise, long debitsInFlight, Instant lastDebitAt) {}
+                             long debitedPaise, long debitsInFlight, Instant lastDebitAt, String rejectCode,
+                             String lastDebitStatus) {}
 
     /** {@code actorName} null with trigger SCHEDULED means the automatic sweep presented it. */
     public record DebitRow(Long id, Long mandateId, String umrn, Long loanId, Long customerId, String customerName,
@@ -96,7 +97,7 @@ public class MandateDashboardService {
                   count(*) filter (where status = 'PENDING_AUTHORIZATION' and cancelled_at is null) pending,
                   count(*) filter (where status in ('AUTHORIZATION_FAILED', 'EXPIRED') and cancelled_at is null) failed,
                   count(*) filter (where cancelled_at is not null) cancelled,
-                  count(*) filter (where status = 'BANK_UNSUPPORTED') unsupported
+                  count(*) filter (where status = 'BANK_UNSUPPORTED' and cancelled_at is null) unsupported
                 from mandate
                 """, Map.of());
         Map<String, Object> d = jdbc.queryForMap("""
@@ -138,7 +139,7 @@ public class MandateDashboardService {
 
     /**
      * Mandate attempts, newest first. {@code status}: ALL, ACTIVE, PENDING, FAILED, CANCELLED,
-     * BANK_UNSUPPORTED. {@code q}: name, mobile, UMRN, bank, customer id, application id or mandate id.
+     * BANK_UNSUPPORTED, ACTIVE_LAST_DEBIT_FAILED. {@code q}: name, mobile, UMRN, bank, customer id, application id or mandate id.
      */
     public MandatePage mandates(String q, String status, int page, int size) {
         requireAllowed();
@@ -160,13 +161,13 @@ public class MandateDashboardService {
         List<Object[]> raw = jdbc.query("""
                 select m.id, m.customer_id, m.attempt_no, m.status, m.umrn, m.bank_name, m.account_last4,
                        m.maximum_amount_paise, m.auth_sub_mode, m.reject_reason, m.created_at, m.authenticated_at,
-                       m.cancelled_at, m.cancelled_by, m.cancel_reason
+                       m.cancelled_at, m.cancelled_by, m.cancel_reason, m.reject_code
                 from mandate m""" + where + " order by m.id desc limit :limit offset :offset", p, (rs, i) -> new Object[] {
                 rs.getLong("id"), rs.getLong("customer_id"), rs.getInt("attempt_no"), rs.getString("status"),
                 rs.getString("umrn"), rs.getString("bank_name"), rs.getString("account_last4"),
                 rs.getLong("maximum_amount_paise"), rs.getString("auth_sub_mode"), rs.getString("reject_reason"),
                 instant(rs, "created_at"), instant(rs, "authenticated_at"), instant(rs, "cancelled_at"),
-                rs.getString("cancelled_by"), rs.getString("cancel_reason")});
+                rs.getString("cancelled_by"), rs.getString("cancel_reason"), rs.getString("reject_code")});
         if (raw.isEmpty()) {
             return new MandatePage(List.of(), total, pg, sz);
         }
@@ -187,6 +188,13 @@ public class MandateDashboardService {
             debitAgg.put(id, new long[] {rs.getLong("n"), rs.getLong("ok"), rs.getLong("debited"), rs.getLong("inflight")});
             lastDebit.put(id, instant(rs, "last_at"));
         });
+        Map<Long, String> lastStatus = new HashMap<>();
+        jdbc.query("""
+                select distinct on (mandate_id) mandate_id, status
+                from mandate_debit where mandate_id in (:ids) order by mandate_id, id desc
+                """, new MapSqlParameterSource("ids", mandateIds), rs -> {
+            lastStatus.put(rs.getLong("mandate_id"), rs.getString("status"));
+        });
         Map<Long, Person> people = people(raw.stream().map(r -> (Long) r[1]).distinct().toList());
 
         List<MandateRow> rows = new ArrayList<>(raw.size());
@@ -199,7 +207,8 @@ public class MandateDashboardService {
                     who.applicationStatus(), who.loanId(), (Integer) r[2],
                     cancelledAt != null ? "CANCELLED" : (String) r[3], (String) r[4], (String) r[5], (String) r[6],
                     (Long) r[7], (String) r[8], (String) r[9], (Instant) r[10], (Instant) r[11], cancelledAt,
-                    (String) r[13], (String) r[14], agg[0], agg[1], agg[2], agg[3], lastDebit.get(id)));
+                    (String) r[13], (String) r[14], agg[0], agg[1], agg[2], agg[3], lastDebit.get(id), (String) r[15],
+                    lastStatus.get(id)));
         }
         return new MandatePage(rows, total, pg, sz);
     }
@@ -403,6 +412,10 @@ public class MandateDashboardService {
             case "FAILED" -> " and m.status in ('AUTHORIZATION_FAILED', 'EXPIRED') and m.cancelled_at is null";
             case "CANCELLED" -> " and m.cancelled_at is not null";
             case "BANK_UNSUPPORTED" -> " and m.status = 'BANK_UNSUPPORTED'";
+            // Registered fine, but the newest debit against it failed (indexed on mandate_debit.mandate_id).
+            case "ACTIVE_LAST_DEBIT_FAILED" -> " and m.status = 'ACTIVE' and m.cancelled_at is null and (select d.status"
+                    + " from mandate_debit d where d.mandate_id = m.id order by d.id desc fetch first 1 row only)"
+                    + " in ('FAILED', 'FAILED_TECHNICAL')";
             default -> "";
         };
     }

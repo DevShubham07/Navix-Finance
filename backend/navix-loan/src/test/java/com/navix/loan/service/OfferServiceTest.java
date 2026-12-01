@@ -327,6 +327,29 @@ class OfferServiceTest {
         assertThat(app.getAmountRequested()).isEqualTo(1_500_000L);
     }
 
+    /** V114: the KFS "Communication address" is the structured address (blanks skipped), else the free-text one. */
+    @Test
+    void sanctionLetterCarriesTheStructuredCommunicationAddressFallingBackToTheFreeTextOne() {
+        app.setAmountRequested(1_500_000L);
+        profile.setAddress("Resolved by geo, Gurugram");
+        when(letterRenderer.render(any())).thenReturn(new byte[] {1});
+        ArgumentCaptor<SanctionLetterPdfRenderer.Facts> facts =
+                ArgumentCaptor.forClass(SanctionLetterPdfRenderer.Facts.class);
+
+        offer.sanctionLetter(APP);
+        verify(letterRenderer).render(facts.capture());
+        assertThat(facts.getValue().address()).isEqualTo("Resolved by geo, Gurugram");
+
+        profile.setCommHouseNo("12B");
+        profile.setCommBuilding("Tower 2");
+        profile.setCommCity("Gurugram");
+        profile.setCommState("Haryana");
+        profile.setCommPincode("122001");
+        offer.sanctionLetter(APP);
+        verify(letterRenderer, org.mockito.Mockito.times(2)).render(facts.capture());
+        assertThat(facts.getValue().address()).isEqualTo("12B, Tower 2, Gurugram, Haryana, 122001");
+    }
+
     @Test
     void esignInitRendersTheLetterBeforeStartingTheSession() {
         // Already signed: sanctionLetter returns the stored document without rendering, which is

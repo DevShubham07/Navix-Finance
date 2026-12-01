@@ -129,7 +129,14 @@ public final class CollectionsDtos {
             /** The recovery officer once the case is in Recovery (null = the Recovery Head's "Unallocated"). */
             String recoveryOfficerName,
             /** When the Collection Head sent the case to Recovery; null = Collection stage. */
-            Instant sentToRecoveryAt) {
+            Instant sentToRecoveryAt,
+            /** The customer's newest mandate: ACTIVE / PENDING_AUTHORIZATION / ... / CANCELLED; null = none, or hidden from the agency. */
+            String mandateStatus,
+            /** The loan's newest NACH debit status; null = none, or hidden from the agency. */
+            String lastDebitStatus,
+            Instant lastDebitAt,
+            /** An OPEN / IN_PROGRESS complaint exists for this loan (or the customer, when not tied to a loan). */
+            boolean openComplaint) {
     }
 
     /**
@@ -156,7 +163,7 @@ public final class CollectionsDtos {
             String sentToRecoveryByName) {
     }
 
-    /** One send-to-Recovery / recall on a case (the append-only collection_stage_event trail). */
+    /** One action on a case (the append-only collection_stage_event trail): send/recall, assignment, payment, ... */
     public record StageEventView(
             String action,
             int dpd,
@@ -164,7 +171,11 @@ public final class CollectionsDtos {
             String actorName,
             String actorRole,
             String note,
-            Instant at) {
+            Instant at,
+            Long fromOfficerId,
+            String fromOfficerName,
+            Long toOfficerId,
+            String toOfficerName) {
     }
 
     /** Outcome of a bulk "Send to Recovery": the loans sent, and each loan skipped with why. */

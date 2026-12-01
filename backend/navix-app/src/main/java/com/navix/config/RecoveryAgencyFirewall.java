@@ -26,7 +26,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * here with {@code 403 AGENCY_FORBIDDEN} before any controller runs.
  *
  * <p>Inside the allowed areas the services scope the data to the agency's book — LIVE loans more than
- * 7 days past due ({@code CollectionStage}); a Recovery Executive only the cases they hold. Closed loans
+ * 6 days past due ({@code CollectionStage}); a Recovery Executive only the cases they hold. Closed loans
  * drop out of reach. Allowed areas:
  * <ul>
  *   <li>auth, own profile, notifications, preferences, feature flags, document downloads;</li>

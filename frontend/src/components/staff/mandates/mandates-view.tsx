@@ -5,24 +5,66 @@ import { useQuery } from "@tanstack/react-query";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { ChevronDown, ChevronRight, ShieldCheck } from "lucide-react";
 import { Badge, EmptyState, ErrorState, Skeleton } from "@/components/ui";
+import { downloadReportXlsx } from "@/lib/export/report-export";
 import { StatCard } from "@/components/staff/staff-ui";
 import { SearchBar } from "@/components/staff/search-bar";
 import { mandatesApi, paiseToINR, type MandateDebitRow, type MandateListRow } from "@/lib/api/applications";
 import { formatInrCompact } from "@/lib/staff/format-inr";
 import { cn, formatDateTime } from "@/lib/utils";
 import { SERIES } from "@/components/staff/dashboard/colors";
-import { MANDATE_STATUS } from "./labels";
+import { DEBIT_STATUS, MANDATE_STATUS } from "./labels";
 import { DebitTable } from "./debit-table";
 import { Pager } from "./pager";
 
 const FILTERS: { id: string; label: string }[] = [
   { id: "ACTIVE", label: "Active" },
   { id: "PENDING", label: "Awaiting authorisation" },
+  { id: "ACTIVE_LAST_DEBIT_FAILED", label: "Active · last debit failed" },
   { id: "FAILED", label: "Failed / expired" },
   { id: "CANCELLED", label: "Cancelled" },
   { id: "BANK_UNSUPPORTED", label: "Bank not supported" },
   { id: "ALL", label: "All" },
 ];
+
+/** IST calendar date, `daysAgo` days back, as yyyy-MM-dd. */
+function istDay(daysAgo = 0): string {
+  return new Date(Date.now() + 5.5 * 3600_000 - daysAgo * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** The eNACH status report as Excel, for a mandate-created period (default: the last 90 days). */
+function ExcelDownload() {
+  const [from, setFrom] = React.useState(istDay(90));
+  const [to, setTo] = React.useState(istDay());
+  const [busy, setBusy] = React.useState(false);
+  const [err, setErr] = React.useState<string | null>(null);
+  const go = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      await downloadReportXlsx("enach-status", { from, to });
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Download failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex flex-wrap items-end gap-2 text-xs">
+      <label className="flex flex-col gap-0.5 text-muted">
+        Mandates created from
+        <input type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} className="field !py-1" />
+      </label>
+      <label className="flex flex-col gap-0.5 text-muted">
+        to
+        <input type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} className="field !py-1" />
+      </label>
+      <button type="button" className="btn btn-sm btn-navy" disabled={busy || !from || !to} onClick={() => void go()}>
+        {busy ? "Preparing…" : "Download Excel"}
+      </button>
+      {err && <span role="alert" className="text-error">{err}</span>}
+    </div>
+  );
+}
 
 /** Tiles + 30-day chart + searchable mandate cards; a card expands to every debit on its UMRN. */
 export function MandatesView({ onOpenActions }: { onOpenActions: (applicationId: number) => void }) {
@@ -42,6 +84,21 @@ export function MandatesView({ onOpenActions }: { onOpenActions: (applicationId:
 
   return (
     <div className="space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <h2 className="text-sm font-semibold text-navy">eNACH registrations</h2>
+        <ExcelDownload />
+      </div>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatCard label="Successful" value={s?.activeMandates} accent="success" info="Registered and active: the bank accepted the mandate." />
+        <StatCard label="Pending" value={s?.pendingAuthorisation} info="The borrower has started a mandate but not finished authorising it with their bank." />
+        <StatCard
+          label="Failed"
+          value={s ? s.failed + s.bankUnsupported : undefined}
+          accent={s && s.failed + s.bankUnsupported > 0 ? "error" : undefined}
+          info="Authorisation failed, expired, or the bank does not support eNACH."
+        />
+        <StatCard label="Cancelled" value={s?.cancelled} info="Cancelled by staff; counted separately from the three groups." />
+      </div>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label="Active mandates" value={s?.activeMandates} hint={s ? `${s.activeCustomers} customers` : undefined} accent="success" />
         <StatCard label="Active mandate limit" value={s ? paiseToINR(s.activeLimitPaise) : undefined} info="Sum of the maximum amount every active mandate allows per debit." />
@@ -139,6 +196,7 @@ function MandateCard({
   onOpenActions: (applicationId: number) => void;
 }) {
   const st = MANDATE_STATUS[m.status];
+  const lastDebit = m.lastDebitStatus ? (DEBIT_STATUS[m.lastDebitStatus] ?? { label: m.lastDebitStatus, tone: "neutral" as const }) : null;
   const debitsQ = useQuery({
     queryKey: ["mandate-debits", m.id],
     queryFn: () => mandatesApi.debitsFor(m.id),
@@ -164,13 +222,21 @@ function MandateCard({
           <div className="font-mono text-sm font-semibold text-navy">{paiseToINR(m.maximumAmountPaise)}</div>
         </div>
         <div>
-          <div className="text-[11px] uppercase tracking-wide text-muted">Debited</div>
-          <div className="font-mono text-sm font-semibold text-navy">{paiseToINR(m.debitedPaise)}</div>
+          <div className="text-[11px] uppercase tracking-wide text-muted">Funds</div>
+          <div className="font-mono text-sm font-semibold text-navy">
+            {m.debitsSucceeded > 0 ? `Debited ${paiseToINR(m.debitedPaise)}` : "Not debited yet"}
+          </div>
           <div className="text-[11px] text-muted">
-            {m.debitCount} attempt{m.debitCount === 1 ? "" : "s"}
+            {m.debitsSucceeded} succeeded · {m.debitCount} attempt{m.debitCount === 1 ? "" : "s"}
             {m.debitsInFlight > 0 ? ` · ${m.debitsInFlight} in progress` : ""}
           </div>
         </div>
+        {lastDebit && (
+          <div>
+            <div className="text-[11px] uppercase tracking-wide text-muted">Last debit</div>
+            <Badge variant={lastDebit.tone}>{lastDebit.label}</Badge>
+          </div>
+        )}
         <Badge variant={st?.tone ?? "neutral"}>{st?.label ?? m.status}</Badge>
       </button>
 
@@ -189,7 +255,9 @@ function MandateCard({
                 v={`${formatDateTime(m.cancelledAt)}${m.cancelledBy ? ` by ${m.cancelledBy}` : ""}${m.cancelReason ? ` — ${m.cancelReason}` : ""}`}
               />
             )}
-            {m.rejectReason && <Field k="Bank reason" v={m.rejectReason} />}
+            {(m.rejectReason || m.rejectCode) && (
+              <Field k="Bank reason" v={`${m.rejectReason ?? ""}${m.rejectCode ? `${m.rejectReason ? " " : ""}(${m.rejectCode})` : ""}`} />
+            )}
           </div>
           {m.applicationId != null && (
             <button type="button" className="btn btn-sm btn-navy" onClick={() => onOpenActions(m.applicationId as number)}>

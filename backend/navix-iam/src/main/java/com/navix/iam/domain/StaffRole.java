@@ -18,7 +18,7 @@ public enum StaffRole {
     COLLECTION_EXECUTIVE,
     /**
      * Recovery Head — the external recovery agency's head. Works the cases the Collection Head has SENT
-     * to Recovery (only loans more than 7 days past due may be sent, {@code CollectionStage}): allocates
+     * to Recovery (only loans more than 6 days past due may be sent, {@code CollectionStage}): allocates
      * them to its Recovery Executives, proposes settlements, records payments. Never approves money (that
      * is ADMIN's on a recovery case) and has no reach outside the recovery book.
      */

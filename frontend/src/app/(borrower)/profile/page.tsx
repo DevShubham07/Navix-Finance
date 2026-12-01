@@ -5,6 +5,8 @@ import { LogOut, ShieldCheck, Save, Loader2, Lock, AlertTriangle } from "lucide-
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { InfoRow, SummarySection } from "@/components/borrower/summary";
 import { KycProgress } from "@/components/borrower/kyc-progress";
+import { CommAddressForm } from "@/components/borrower/comm-address-form";
+import { ProfileCompletionCard, PROFILE_COMPLETION_KEY } from "@/components/borrower/profile-completion-card";
 import { Input, Combobox } from "@/components/ui";
 import { useLiveApplication, useBorrowerLogout } from "@/lib/api/live-journey";
 import { borrowerApi, rupeesToPaise, type ApplicationStatus } from "@/lib/api/applications";
@@ -111,12 +113,29 @@ export default function ProfilePage() {
             <p className="pt-1 text-xs text-muted">Identity details are locked. Contact support to change your PAN or mobile.</p>
           </SummarySection>
 
+          {/* Old cases without an Aadhaar number: add it once (never shown back). Hidden when not needed. */}
+          <ProfileCompletionCard aadhaarOnly intro="Add your Aadhaar number to complete your profile." />
+
           {/* Editable fields. */}
           <SummarySection title="Contact & address">
             <div className="grid gap-3 sm:grid-cols-2">
               <Input label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="!mb-0" />
               <Input label="Address" value={address} onChange={(e) => setAddress(e.target.value)} className="!mb-0" />
             </div>
+          </SummarySection>
+
+          <SummarySection title="Communication address">
+            <CommAddressForm
+              initial={{
+                houseNo: p?.commHouseNo, building: p?.commBuilding, street: p?.commStreet, landmark: p?.commLandmark,
+                city: p?.commCity, district: p?.commDistrict, state: p?.commState, pincode: p?.commPincode,
+              }}
+              onSave={(a) => borrowerApi.saveCommAddress(a)}
+              onSaved={() => {
+                void qc.invalidateQueries({ queryKey: ["live-profile", appId] });
+                void qc.invalidateQueries({ queryKey: PROFILE_COMPLETION_KEY });
+              }}
+            />
           </SummarySection>
 
           <SummarySection title="Employment & income">

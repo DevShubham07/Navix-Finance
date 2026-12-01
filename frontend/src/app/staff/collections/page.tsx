@@ -73,7 +73,8 @@ const BUCKET_LABEL = Object.fromEntries(COLLECTION_BUCKETS.map((b) => [b.bucket,
 type Scope = DpdBucket | "ALL";
 import { TONE_SOLID, gradientCss } from "@/components/staff/dashboard/colors";
 import { worklistDueCue, worklistDueLabel, type WorklistDueCue } from "@/lib/collections/worklist-due";
-import { EmptyState, ErrorState, Skeleton } from "@/components/ui";
+import { Badge, EmptyState, ErrorState, Skeleton } from "@/components/ui";
+import { DEBIT_STATUS, ENACH_LABEL, ENACH_TONE, enachGroup } from "@/components/staff/mandates/labels";
 import { StageSignal } from "@/components/staff/stage-signal";
 import { formatDate, formatDateTime } from "@/lib/utils";
 
@@ -87,7 +88,7 @@ const SORT_KEYS = [
 /** Columns offering a filter dropdown — every sortable one except the identity columns. */
 const FILTER_KEYS = [
   "borrowerName", "principalPaise", "outstandingPaise", "dueDate", "dpd", "bucketLabel", "employer",
-  "salaryPaise", "creditDecidedByName", "disbursedByName", "officerName",
+  "salaryPaise", "creditDecidedByName", "disbursedByName", "officerName", "enachStatus",
 ] as const;
 
 /** Header text per key — read by the headers, the filter panels and the export's "Filtered:" line. */
@@ -105,6 +106,7 @@ const COLUMN_LABEL: Record<string, string> = {
   creditDecidedByName: "Credit exec",
   disbursedByName: "Disbursed by",
   officerName: "Assigned exec",
+  enachStatus: "eNACH",
 };
 
 /** Flattened row: the sort primitive compares top-level keys, and `loan` is a nested object. */
@@ -139,6 +141,11 @@ interface Row {
   caseOpenedAt: string | null;
   /** COLLECTION, or RECOVERY once the Collection Head sent the case there. */
   stage: CollectionStage;
+  /** The customer's newest mandate / the loan's last debit; null for none and always for the agency. */
+  mandateStatus: string | null;
+  lastDebitStatus: string | null;
+  lastDebitAt: string | null;
+  openComplaint: boolean;
 }
 
 function toRow(w: WorklistRow): Row {
@@ -168,6 +175,10 @@ function toRow(w: WorklistRow): Row {
     disbursedByName: w.disbursedByName,
     caseOpenedAt: w.caseOpenedAt,
     stage: w.stage ?? "COLLECTION",
+    mandateStatus: w.mandateStatus ?? null,
+    lastDebitStatus: w.lastDebitStatus ?? null,
+    lastDebitAt: w.lastDebitAt ?? null,
+    openComplaint: w.openComplaint ?? false,
   };
 }
 
@@ -197,7 +208,7 @@ function DpdCell({ row, now }: { row: Row; now: Date }) {
 
 /**
  * The handover rule, spelled out once above the cards: nothing moves to Recovery by itself — the Collection
- * Head sends a case there once the loan is more than 7 days past due, and Collections keeps working it.
+ * Head sends a case there once the loan is more than 6 days past due, and Collections keeps working it.
  */
 function StageRuleBanner({ recoveryDesk, role }: { recoveryDesk: boolean; role: StaffRole | undefined }) {
   const collectionDesk = role === "COLLECTION_HEAD" || role === "COLLECTION_EXECUTIVE";
@@ -232,7 +243,7 @@ export default function CollectionsBucketPage() {
   const me = useStaffMe().data;
   const role = me?.role;
   // A recovery role (real or working) only ever sees cases sent to Recovery (the server pins it); a case can
-  // only be sent from DPD 8, so the earlier buckets are always empty for it.
+  // only be sent from DPD 7, so the earlier buckets are always empty for it.
   const recoveryDesk = isRecoveryRole(role);
   const visibleBuckets = React.useMemo(
     () => (recoveryDesk ? COLLECTION_BUCKETS.filter((b) => eligibleForRecovery(b.minDpd)) : COLLECTION_BUCKETS),
@@ -303,6 +314,7 @@ export default function CollectionsBucketPage() {
   const facetLabels = React.useCallback(
     (column: string) => {
       if (column === "bucketLabel") return new Map(Object.entries(BUCKET_LABEL));
+      if (column === "enachStatus") return new Map(Object.entries(ENACH_LABEL));
       if (column !== "officerName") return new Map<string, string>();
       const m = new Map<string, string>(officerLabels.current);
       for (const o of officersQ.data ?? []) m.set(String(o.id), o.name);
@@ -433,6 +445,8 @@ export default function CollectionsBucketPage() {
       // DERIVED (read off the event trail), so the server filters them in Java, not SQL.
       { key: "creditDecidedByName", facet: true, value: (r) => r.creditDecidedByName ?? "Not recorded", raw: (r) => r.creditDecidedByName ?? "" },
       { key: "disbursedByName", facet: true, value: (r) => r.disbursedByName ?? "Not recorded", raw: (r) => r.disbursedByName ?? "" },
+      // The grouped state of the customer's newest mandate; filtered in SQL (the agency's filter is dropped server-side).
+      { key: "enachStatus", facet: true, value: (r) => ENACH_LABEL[enachGroup(r.mandateStatus)], raw: (r) => enachGroup(r.mandateStatus) },
       {
         key: "officerName",
         facet: true,
@@ -788,6 +802,7 @@ export default function CollectionsBucketPage() {
                   <Th th={th} col="creditDecidedByName" />
                   <Th th={th} col="disbursedByName" />
                   <Th th={th} col="officerName" />
+                  {!recoveryDesk && <Th th={th} col="enachStatus" />}
                   <th scope="col" className="staff-sticky-actions text-right">Actions</th>
                 </tr>
               </thead>
@@ -818,6 +833,14 @@ export default function CollectionsBucketPage() {
                           title="Not yet due — a courtesy follow-up, not a delinquency"
                         >
                           Not yet due
+                        </span>
+                      )}
+                      {r.openComplaint && (
+                        <span
+                          className="ml-2 rounded-full bg-error-50 px-2 py-0.5 text-xs font-semibold text-error-700"
+                          title="An open complaint is logged against this customer or loan"
+                        >
+                          Complaint
                         </span>
                       )}
                     </td>
@@ -862,6 +885,19 @@ export default function CollectionsBucketPage() {
                         stage={r.stage}
                       />
                     </td>
+                    {!recoveryDesk && (
+                      <td>
+                        <Badge variant={ENACH_TONE[enachGroup(r.mandateStatus)]}>{ENACH_LABEL[enachGroup(r.mandateStatus)]}</Badge>
+                        {r.lastDebitStatus && (
+                          <div
+                            className="mt-0.5 whitespace-nowrap text-[11px] text-muted"
+                            title={r.lastDebitAt ? `Last debit ${formatDateTime(r.lastDebitAt)}` : undefined}
+                          >
+                            Last debit: {(DEBIT_STATUS[r.lastDebitStatus]?.label ?? r.lastDebitStatus).toLowerCase()}
+                          </div>
+                        )}
+                      </td>
+                    )}
                     <td className="staff-sticky-actions">
                       <div className="flex items-center justify-end gap-1.5">
                         <AdminLogPaymentButton loanId={r.loanId} loanStatus={r.loanStatus} compact />

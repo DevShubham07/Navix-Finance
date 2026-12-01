@@ -124,6 +124,7 @@ public class SettlementService {
         s.setProposedBy(actorStaffId());
         s.setCreatedAt(Instant.now());
         Settlement saved = settlementRepository.save(s);
+        trail(com.navix.collections.entity.CollectionStageEvent.SETTLEMENT_PROPOSED, saved);
         publishSettlement(saved, c.getLoanId(), false);
         return toView(saved);
     }
@@ -154,6 +155,7 @@ public class SettlementService {
         Settlement saved = settlementRepository.save(s);
         Long loanId = caseRepository.findById(saved.getCollectionCaseId())
                 .map(CollectionCase::getLoanId).orElse(null);
+        trail(com.navix.collections.entity.CollectionStageEvent.SETTLEMENT_APPROVED, saved);
         // The settlement caps what is owed from now on; if the borrower has already paid that much the
         // loan closes here, in the approval's own transaction, attributed to the approving Head.
         if (loanId != null) {
@@ -190,12 +192,20 @@ public class SettlementService {
         Settlement saved = settlementRepository.save(s);
         Long loanId = caseRepository.findById(saved.getCollectionCaseId())
                 .map(CollectionCase::getLoanId).orElse(null);
+        trail(com.navix.collections.entity.CollectionStageEvent.SETTLEMENT_REJECTED, saved);
         Long customerId = loanId == null ? null
                 : loanDirectory.findLoan(loanId).map(LoanSummary::customerId).orElse(null);
         eventPublisher.publishEvent(new SettlementRejectedEvent(
                 saved.getId(), saved.getCollectionCaseId(), loanId, customerId,
                 saved.getSettlementAmount(), saved.getProposedBy(), Instant.now()));
         return toView(saved);
+    }
+
+    /** Case-trail row (V112) for a settlement action, written in the action's own transaction. */
+    private void trail(String action, Settlement s) {
+        String note = String.format("Settlement Rs.%d.%02d", s.getSettlementAmount() / 100, s.getSettlementAmount() % 100);
+        caseRepository.findById(s.getCollectionCaseId())
+                .ifPresent(c -> collectionsService.recordCaseEvent(c, action, note, null, null));
     }
 
     /** Guard: only a PROPOSED settlement can be approved or rejected. */

@@ -14,12 +14,12 @@ import type { Range } from "@/lib/period";
 import { formatDate } from "@/lib/utils";
 import { REPORT_PRESETS, reportRange } from "@/lib/reports/periods";
 import { REPORT_CATEGORIES, reportCategoryLabel } from "@/lib/reports/categories";
-import { downloadReport, formatReportCell, periodLine, reportTotals } from "@/lib/export/report-export";
+import { downloadReport, downloadReportXlsx, formatReportCell, periodLine, reportTotals } from "@/lib/export/report-export";
 
 /** Rows the on-screen preview renders; the downloads always carry every row. */
 const PREVIEW_ROWS = 200;
 
-type Format = "csv" | "pdf";
+type Format = "csv" | "xlsx" | "pdf";
 
 const EXPORT_GROUP = "Customers";
 const EXPORT_CARD_TEXT = "customer data export every field of a customer, chosen group, csv or pdf";
@@ -84,7 +84,8 @@ function ReportsCentre() {
     setBusy(`${key}:${format}`);
     setError(null);
     try {
-      downloadReport(await qc.fetchQuery(reportQuery(key)), format, actor);
+      if (format === "xlsx") await downloadReportXlsx(key, range);
+      else downloadReport(await qc.fetchQuery(reportQuery(key)), format, actor);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Download failed");
     } finally {
@@ -124,7 +125,7 @@ function ReportsCentre() {
     <div>
       <PageHeader
         title={category ? `Reports · ${category}` : "Reports"}
-        subtitle="Pick a period, then download any report as a CSV for spreadsheets or a formatted PDF to share. Every report says in one line what it contains."
+        subtitle="Pick a period, then download any report as a CSV or typed Excel workbook for spreadsheets or a formatted PDF to share. Every report says in one line what it contains."
       />
 
       <nav aria-label="Report groups" className="mb-4 flex flex-wrap gap-1.5">
@@ -242,6 +243,9 @@ function DownloadButtons({ reportKey, busy, onDownload }: { reportKey: string; b
     <>
       <button type="button" disabled={busy != null} onClick={() => onDownload("csv")} className={`${btn} border-line text-ink hover:bg-grey-100`}>
         {busy === `${reportKey}:csv` ? <Loader2 size={13} className="animate-spin" /> : <FileSpreadsheet size={13} />} CSV
+      </button>
+      <button type="button" disabled={busy != null} onClick={() => onDownload("xlsx")} className={`${btn} border-line text-ink hover:bg-grey-100`}>
+        {busy === `${reportKey}:xlsx` ? <Loader2 size={13} className="animate-spin" /> : <FileSpreadsheet size={13} />} Excel
       </button>
       <button type="button" disabled={busy != null} onClick={() => onDownload("pdf")} className={`${btn} border-navy bg-navy text-white hover:opacity-90`}>
         {busy === `${reportKey}:pdf` ? <Loader2 size={13} className="animate-spin" /> : <FileText size={13} />} PDF

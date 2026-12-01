@@ -63,6 +63,8 @@ class CollectionsServiceTest {
 
     @Mock
     private CollectionsWorklistQuery worklistQuery;
+    @Mock
+    private com.navix.collections.repository.CollectionStageEventRepository stageEvents;
 
     private CollectionsService service;
 
@@ -73,6 +75,7 @@ class CollectionsServiceTest {
         service = new CollectionsService(caseRepository, interactionRepository,
                 loanDirectory, staffDirectory, new DpdCalculator(), applicationActorDirectory,
                 customerTrustDirectory, event -> {}, worklistQuery);
+        service.setStageEvents(stageEvents);
         // Default actor is a Collection Head (allowed to assign); tests override where needed.
         ActorContext.set(new CurrentActor("100", "Head", "COLLECTION_HEAD"));
     }
@@ -588,7 +591,7 @@ class CollectionsServiceTest {
     @Test
     void executiveWorklistKeepsOnlyOwnCases() {
         actAs("9", "COLLECTION_EXECUTIVE", null);
-        // DPD 5: still the Collection stage (from DPD 8 the case is the recovery officer's).
+        // DPD 5: still the Collection stage (from DPD 7 the case may be the recovery officer's).
         LoanSummary mine = loanSummary(2L, LocalDate.now(IST).minusDays(5));
         LoanSummary theirs = loanSummary(3L, LocalDate.now(IST).minusDays(5));
         LoanSummary none = loanSummary(4L, LocalDate.now(IST).minusDays(5));
@@ -656,5 +659,47 @@ class CollectionsServiceTest {
         // ADMIN's slot follows the officer's role: 55 is neither an active recovery nor collection executive.
         lenient().when(staffDirectory.isActiveWithRole(eq(55L), any())).thenReturn(false);
         assertThatThrownBy(() -> service.assignOfficer(caseId, 55L)).isInstanceOf(BusinessException.class);
+    }
+
+    @Test
+    void assignOfficerWritesAnAssignedTrailRowWithFromAndTo() {
+        CollectionCase c = existingCase();
+        c.setAssignedOfficerId(4L);
+        when(caseRepository.findById(caseId)).thenReturn(Optional.of(c));
+        when(staffDirectory.isActiveWithRole(9L, OFFICER_ROLE)).thenReturn(true);
+        when(caseRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+
+        service.assignOfficer(caseId, 9L);
+
+        ArgumentCaptor<com.navix.collections.entity.CollectionStageEvent> ev =
+                ArgumentCaptor.forClass(com.navix.collections.entity.CollectionStageEvent.class);
+        verify(stageEvents).save(ev.capture());
+        assertThat(ev.getValue().getAction()).isEqualTo("ASSIGNED");
+        assertThat(ev.getValue().getFromOfficerId()).isEqualTo(4L);
+        assertThat(ev.getValue().getToOfficerId()).isEqualTo(9L);
+        assertThat(ev.getValue().getActorId()).isEqualTo(100L);
+        assertThat(ev.getValue().getActorRole()).isEqualTo("COLLECTION_HEAD");
+        assertThat(ev.getValue().getCaseId()).isEqualTo(caseId);
+    }
+
+    @Test
+    void aRefusedAssignmentWritesNoTrailRow() {
+        when(caseRepository.findById(caseId)).thenReturn(Optional.of(existingCase()));
+        when(staffDirectory.isActiveWithRole(5L, OFFICER_ROLE)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.assignOfficer(caseId, 5L)).isInstanceOf(BusinessException.class);
+
+        verify(stageEvents, never()).save(any());
+    }
+
+    @Test
+    void logInteractionWritesAnInteractionTrailRow() {
+        when(caseRepository.findById(caseId)).thenReturn(Optional.of(existingCase()));
+        when(interactionRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+
+        service.logInteraction(caseId, "CALL", "NO_ANSWER", null, null);
+
+        verify(stageEvents).save(org.mockito.ArgumentMatchers.argThat(e ->
+                "INTERACTION_LOGGED".equals(e.getAction()) && e.getNote().contains("NO_ANSWER")));
     }
 }

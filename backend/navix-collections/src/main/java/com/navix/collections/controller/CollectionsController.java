@@ -69,6 +69,7 @@ public class CollectionsController {
     private final DpdCalculator dpdCalculator;
     private final ManualDebitService manualDebitService;
     private final DocumentStoragePort storage;
+    private final com.navix.collections.service.PayLinkService payLinkService;
 
     /**
      * The collections worklist — one row per live loan, past due or due within the next week,
@@ -161,7 +162,7 @@ public class CollectionsController {
 
     /**
      * The Collection Head (or ADMIN) sends loans to Recovery — the only way a case enters the recovery
-     * agency's book. Each loan must be live and more than 7 days past due; the rest are skipped with a reason.
+     * agency's book. Each loan must be live and more than 6 days past due; the rest are skipped with a reason.
      */
     @PostMapping("/recovery/send")
     public ApiResponse<com.navix.collections.dto.CollectionsDtos.RecoveryHandoverResult> sendToRecovery(
@@ -284,6 +285,12 @@ public class CollectionsController {
     @PostMapping("/settlements/{settlementId}/reject")
     public ApiResponse<SettlementView> rejectSettlement(@PathVariable UUID settlementId) {
         return ApiResponse.ok(settlementService.reject(settlementId));
+    }
+
+    /** Sends the borrower the approved payment reminder (with the pay link). 08:00-19:00 IST, once per case per day. */
+    @PostMapping("/cases/{caseId}/pay-link")
+    public ApiResponse<com.navix.collections.service.PayLinkService.PayLinkResult> sendPayLink(@PathVariable UUID caseId) {
+        return ApiResponse.ok(payLinkService.send(caseId));
     }
 
     // ---- collections payments (V47) ---------------------------------------------------

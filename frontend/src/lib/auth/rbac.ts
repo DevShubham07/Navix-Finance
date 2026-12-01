@@ -178,7 +178,7 @@ const ROLE_PERMISSIONS: Record<StaffRole, Permission[]> = {
   ],
   COLLECTION_EXECUTIVE: ["collections:interact", "mandate:debit", "customer:view", "loan:pipeline", "leads:import"],
   // The recovery AGENCY — an external organisation, firewalled server-side (RecoveryAgencyFirewall) to
-  // its live recovery book: loans more than 7 days past due, a customer dropping out once the loan
+  // its live recovery book: loans more than 6 days past due, a customer dropping out once the loan
   // closes. Full Customer 360 for those customers (customer:view, scoped by the server), the recovery
   // worklist and settlements; never the whole book (no customer:view:all, Loans register, mandates
   // console, lead import) and never money approvals (recovery:approve is ADMIN's). The Head runs the
@@ -317,7 +317,7 @@ export const ROLE_META: Record<StaffRole, { purpose: string }> = {
   DISBURSEMENT_HEAD: { purpose: "Release approved loans" },
   ACCOUNTANT: { purpose: "Verify repayments and payments" },
   COLLECTION_HEAD: { purpose: "Assign cases and approve settlements" },
-  COLLECTION_EXECUTIVE: { purpose: "Work your collection cases (up to 7 days past due)" },
+  COLLECTION_EXECUTIVE: { purpose: "Work your collection cases (up to 6 days past due)" },
   RECOVERY_HEAD: { purpose: "Run your recovery team on the cases sent to Recovery" },
   RECOVERY_EXECUTIVE: { purpose: "Work the recovery cases allocated to you" },
   TELECALLER: { purpose: "Call leads and log outcomes" },

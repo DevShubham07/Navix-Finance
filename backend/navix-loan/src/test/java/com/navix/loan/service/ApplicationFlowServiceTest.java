@@ -116,6 +116,8 @@ class ApplicationFlowServiceTest {
     private com.navix.common.blocklist.BlocklistMirror blocklistMirror;
     @Mock
     private com.navix.loan.repository.RepaymentDiscountOfferRepository offerRepository;
+    @Mock
+    private ProfileCompletionService profileCompletion;
 
     private ApplicationFlowService flow;
     private final com.navix.loan.bre.BreRuleService bre = com.navix.loan.bre.BreTestSupport.defaults();
@@ -130,7 +132,10 @@ class ApplicationFlowServiceTest {
                 documentRepository, verificationRepository, referenceRepository, new LoanMath(),
                 event -> {}, referralService, dsaCommissionService, featureFlags, mandateService,
                 new RepaymentDiscountOffers(offerRepository, loanRepository, paymentRepository),
-                allowanceRepository, blocklistKeys, blocklistMirror, bre);
+                allowanceRepository, blocklistKeys, blocklistMirror, bre, profileCompletion);
+        // Old cases need the Aadhaar number / structured address before a reborrow (V114); complete unless a test says so.
+        lenient().when(profileCompletion.status(any()))
+                .thenReturn(new ProfileCompletionService.Status(false, false, null));
         // Applications are open unless a test closes them (strict stubs reject a bare other-flag stub).
         lenient().when(featureFlags.isEnabled(IntakeSwitchService.FLAG, false)).thenReturn(false);
         // Default: assignee passes activation gating; negative case overrides below.
@@ -991,6 +996,23 @@ class ApplicationFlowServiceTest {
     // ---- returning-borrower reborrow + review gate ---------------------------------
 
     /** A returning borrower in good standing (no past delinquency) is pre-approved. */
+    /** V114: an old case without the Aadhaar number / structured address completes its profile first. */
+    @Test
+    void reborrowIsRefusedWithProfileIncompleteUntilTheProfileIsComplete() {
+        actor("7", "BORROWER");
+        LoanApplication prior = priorApp();
+        when(applicationRepository.findByCustomerId(7L)).thenReturn(List.of(prior));
+        when(profileRepository.findByApplicationId(10L)).thenReturn(Optional.of(priorProfile()));
+        when(loanRepository.findByCustomerId(7L)).thenReturn(List.of(loanAt(50L, LoanStatus.CLOSED, LocalDate.now().minusDays(15))));
+        when(paymentRepository.findByLoanId(50L)).thenReturn(List.of());
+        when(profileCompletion.status(7L)).thenReturn(new ProfileCompletionService.Status(true, false, null));
+
+        assertThatThrownBy(() -> flow.reborrow())
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("code", "PROFILE_INCOMPLETE");
+        verify(applicationRepository, never()).save(any());
+    }
+
     @Test
     void reborrowCleanHistoryIsPreApproved() {
         actor("7", "BORROWER");
@@ -1032,6 +1054,9 @@ class ApplicationFlowServiceTest {
         priorProfile.setOfficialEmail("borrower@acme.com");
         priorProfile.setPersonalEmailVerified(true);
         priorProfile.setOfficialEmailOtpVerified(true);
+        priorProfile.setCommHouseNo("12B");
+        priorProfile.setCommPincode("122001");
+        priorProfile.setAadhaar("234567890124"); // never carried: the offer journey asks for it again
         when(profileRepository.findByApplicationId(10L)).thenReturn(Optional.of(priorProfile));
         Loan closed = loanAt(50L, LoanStatus.CLOSED, LocalDate.now().minusDays(5));
         when(loanRepository.findByCustomerId(7L)).thenReturn(List.of(closed));
@@ -1045,6 +1070,9 @@ class ApplicationFlowServiceTest {
         assertThat(copy.getPersonalEmailVerified()).isTrue();
         assertThat(copy.getOfficialEmailOtpVerified()).isTrue();
         assertThat(copy.getOfficialEmail()).isEqualTo("borrower@acme.com");
+        assertThat(copy.getCommHouseNo()).isEqualTo("12B");
+        assertThat(copy.getCommPincode()).isEqualTo("122001");
+        assertThat(copy.getAadhaar()).isNull();
     }
 
     @Test

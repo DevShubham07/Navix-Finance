@@ -22,7 +22,8 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, Loader2 } from "lucide-react";
 import { InlineOfficerSelect } from "@/components/staff/collections-assign";
 import { useCan, useStaffMe } from "@/components/staff/pipeline/hooks";
-import { EmptyState, ErrorState, InfoTooltip } from "@/components/ui";
+import { Badge, EmptyState, ErrorState, InfoTooltip } from "@/components/ui";
+import { DEBIT_STATUS, ENACH_LABEL, ENACH_TONE, enachGroup } from "@/components/staff/mandates/labels";
 import { PillTabs } from "@/components/ui/pill-tabs";
 import {
   collectionsApi,
@@ -191,6 +192,7 @@ function NeedsAssignmentPanel({
                 <th scope="col">Loan</th>
                 <th scope="col" className="num">DPD</th>
                 <th scope="col" className="num">Outstanding</th>
+                {stage !== "RECOVERY" && <th scope="col">eNACH</th>}
                 <th scope="col">Assign</th>
               </tr>
             </thead>
@@ -208,6 +210,17 @@ function NeedsAssignmentPanel({
                       {worklistDueLabel(cue)}
                     </td>
                     <td className="num font-mono font-semibold">{paiseToINR(w.loan?.outstandingPaise)}</td>
+                    {stage !== "RECOVERY" && (
+                    <td>
+                      <Badge variant={ENACH_TONE[enachGroup(w.mandateStatus)]}>{ENACH_LABEL[enachGroup(w.mandateStatus)]}</Badge>
+                      {w.lastDebitStatus && (
+                        <div className="text-[11px] text-muted">
+                          Last debit: {(DEBIT_STATUS[w.lastDebitStatus]?.label ?? w.lastDebitStatus).toLowerCase()}
+                        </div>
+                      )}
+                      {w.openComplaint && <div className="text-[11px] font-semibold text-error-700">Open complaint</div>}
+                    </td>
+                    )}
                     <td>
                       <InlineOfficerSelect
                         loanId={w.loanId}
@@ -421,7 +434,7 @@ export function CollectionsHeadDesk({ onFilterOfficer }: { onFilterOfficer?: (st
             the Recovery dashboard.
           </p>
           <Link href="/staff/dashboard" className="btn btn-sm btn-outline mt-3">
-            Open Recovery dashboard
+            Open Hard Recovery dashboard
           </Link>
         </section>
       ) : (

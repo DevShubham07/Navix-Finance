@@ -135,7 +135,10 @@ public final class ReviewDtos {
             String uan,
             /** The Aadhaar number typed at intake (V75), in FULL — staff and ADMIN read it unmasked by
              *  product decision; the borrower sees their own. Null for files submitted before V75. */
-            String aadhaar) {
+            String aadhaar,
+            /** Structured communication address (V114); null until filled. */
+            String commHouseNo, String commBuilding, String commStreet, String commLandmark,
+            String commCity, String commDistrict, String commState, String commPincode) {
 
         public static ProfileView of(CustomerProfile p) {
             return new ProfileView(
@@ -156,7 +159,9 @@ public final class ReviewDtos {
                     p.getOfficialEmail(), p.getSalaryAccountNumber(), p.getSalaryIfsc(),
                     p.getSalaryAccountMobile(), p.getPreviousSalaryDate(),
                     p.getTermsVersion(), p.getTermsAcceptedAt(), p.getPepDeclaredAt(), p.getUan(),
-                    p.getAadhaar());
+                    p.getAadhaar(),
+                    p.getCommHouseNo(), p.getCommBuilding(), p.getCommStreet(), p.getCommLandmark(),
+                    p.getCommCity(), p.getCommDistrict(), p.getCommState(), p.getCommPincode());
         }
 
         /**
@@ -174,7 +179,9 @@ public final class ReviewDtos {
                     addressVerified, pennyDropVerified,
                     null, null, null,
                     officialEmail, salaryAccountNumber, salaryIfsc, salaryAccountMobile, previousSalaryDate,
-                    termsVersion, termsAcceptedAt, pepDeclaredAt, uan, aadhaar);
+                    termsVersion, termsAcceptedAt, pepDeclaredAt, uan, aadhaar,
+                    commHouseNo, commBuilding, commStreet, commLandmark,
+                    commCity, commDistrict, commState, commPincode);
         }
     }
 

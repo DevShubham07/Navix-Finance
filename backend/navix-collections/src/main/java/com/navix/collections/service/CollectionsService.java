@@ -87,7 +87,7 @@ public class CollectionsService {
     private final ApplicationEventPublisher eventPublisher;
     private final CollectionsWorklistQuery worklistQuery;
 
-    /** The send/recall trail (V111). Field-injected so the hand-built unit fixtures stay unchanged. */
+    /** The case trail (V111/V112). Field-injected so the hand-built unit fixtures stay unchanged. */
     @org.springframework.beans.factory.annotation.Autowired
     private com.navix.collections.repository.CollectionStageEventRepository stageEvents;
 
@@ -324,6 +324,9 @@ public class CollectionsService {
         requireCollectionsStaff();
         CollectionsWorklistQuery.WorklistFilter filter = worklistFilter(q, from, to, bucket, stage, asOf);
         FilterSpec sqlSpec = FilterSpec.parse(params, CollectionsWorklistQuery.FILTER_COLUMNS);
+        if (hideMandateData()) {
+            sqlSpec = sqlSpec.without("enachStatus");
+        }
         FilterSpec derived = FilterSpec.parse(params, DERIVED_COLUMNS);
         int safeSize = Math.max(1, Math.min(size, MAX_PAGE_SIZE));
         int safePage = Math.max(1, page);
@@ -406,6 +409,12 @@ public class CollectionsService {
         requireCollectionsStaff();
         CollectionsWorklistQuery.WorklistFilter filter = worklistFilter(q, from, to, bucket, stage, asOf);
         FilterSpec sqlSpec = FilterSpec.parse(params, CollectionsWorklistQuery.FILTER_COLUMNS);
+        if (hideMandateData()) {
+            if ("enachStatus".equals(column)) {
+                return new SqlFacets.Facet(List.of(), false);
+            }
+            sqlSpec = sqlSpec.without("enachStatus");
+        }
         if (CollectionsWorklistQuery.FILTER_COLUMNS.get(column) != null) {
             return worklistQuery.facet(filter, sqlSpec.without(column), column);
         }
@@ -437,6 +446,11 @@ public class CollectionsService {
         }
         boolean truncated = values.size() > SqlFacets.MAX_VALUES;
         return new SqlFacets.Facet(truncated ? values.subList(0, SqlFacets.MAX_VALUES) : values, truncated);
+    }
+
+    /** The recovery agency (real role) is kept out of mandate and debit data on purpose; ADMIN acting as one is not. */
+    private static boolean hideMandateData() {
+        return CollectionStage.teamOf(ActorContext.get().role()) == CollectionStage.RECOVERY;
     }
 
     private CollectionsWorklistQuery.WorklistFilter worklistFilter(String q, LocalDate from, LocalDate to,
@@ -554,6 +568,8 @@ public class CollectionsService {
                 .flatMap(c -> java.util.stream.Stream.of(c.getAssignedOfficerId(), c.getRecoveryOfficerId()))
                 .filter(Objects::nonNull).distinct().toList());
         Map<Long, HandledBy> handledBy = applicationActorDirectory.byLoanId(loanIds);
+        Map<Long, CollectionsWorklistQuery.EnachInfo> enach = worklistQuery.enachFor(loanIds);
+        boolean agency = hideMandateData();
         Map<Long, com.navix.common.loan.TrustSignals> trustByCustomer = customerTrustDirectory.forCustomers(
                 loans.stream().map(LoanSummary::customerId).filter(Objects::nonNull).distinct().toList());
 
@@ -569,6 +585,7 @@ public class CollectionsService {
             int dpd = dpd(loan);
             CollectionStage stage = c == null ? CollectionStage.COLLECTION : c.stage();
             Long owner = c == null ? null : ownerForViewer(c);
+            CollectionsWorklistQuery.EnachInfo e = enach.get(loan.loanId());
             return new WorklistRow(
                     loan.loanId(), dpd, dpdCalculator.bucket(dpd), loan.preDue(),
                     c == null ? null : c.getId(),
@@ -580,7 +597,11 @@ public class CollectionsService {
                     stage,
                     c == null || c.getAssignedOfficerId() == null ? null : officerNames.get(c.getAssignedOfficerId()),
                     c == null || c.getRecoveryOfficerId() == null ? null : officerNames.get(c.getRecoveryOfficerId()),
-                    c == null ? null : c.getSentToRecoveryAt());
+                    c == null ? null : c.getSentToRecoveryAt(),
+                    agency || e == null ? null : e.mandateStatus(),
+                    agency || e == null ? null : e.lastDebitStatus(),
+                    agency || e == null ? null : e.lastDebitAt(),
+                    e != null && e.openComplaint());
         }).toList();
     }
 
@@ -725,12 +746,14 @@ public class CollectionsService {
                     ? "The assignee must be an ACTIVE recovery executive"
                     : "The assignee must be an ACTIVE collections executive");
         }
+        Long previous = slot == CollectionStage.RECOVERY ? c.getRecoveryOfficerId() : c.getAssignedOfficerId();
         if (slot == CollectionStage.RECOVERY) {
             c.setRecoveryOfficerId(officerId);
             c.setRecoveryAssignedAt(Instant.now());
         } else {
             c.setAssignedOfficerId(officerId);
         }
+        recordCaseEvent(c, com.navix.collections.entity.CollectionStageEvent.ASSIGNED, null, previous, officerId);
         return caseRepository.save(c);
     }
 
@@ -750,7 +773,7 @@ public class CollectionsService {
 
     /**
      * The Collection Head (or ADMIN) sends loans to Recovery. Nothing goes there by itself: this is the
-     * only way a case enters the external agency's book. Each loan must be LIVE and more than 7 days past
+     * only way a case enters the external agency's book. Each loan must be LIVE and more than 6 days past
      * due ({@link CollectionStage#RECOVERY_START_DPD}+); one that is not — or is already in Recovery — is
      * skipped with a reason, and the rest still go. A loan with no case yet gets one (as "Open case"
      * would). The collection officer stays on the case and keeps working it; the Recovery Head is told and
@@ -836,7 +859,7 @@ public class CollectionsService {
         return buildDetail(c);
     }
 
-    /** Every send / recall on a case, newest first. Readable wherever the case is. */
+    /** Every action on a case (send/recall, assignment, interaction, payment, settlement, debit), newest first. Readable wherever the case is. */
     @Transactional(readOnly = true)
     public List<com.navix.collections.dto.CollectionsDtos.StageEventView> stageHistory(UUID caseId) {
         requireCollectionsStaff();
@@ -845,12 +868,14 @@ public class CollectionsService {
         requireAgencyReach(c);
         List<com.navix.collections.entity.CollectionStageEvent> events = stageEvents.findByCaseIdOrderByCreatedAtDesc(caseId);
         Map<Long, String> names = officerNames(events.stream()
-                .map(com.navix.collections.entity.CollectionStageEvent::getActorId)
+                .flatMap(e -> java.util.stream.Stream.of(e.getActorId(), e.getFromOfficerId(), e.getToOfficerId()))
                 .filter(Objects::nonNull).distinct().toList());
         return events.stream().map(e -> new com.navix.collections.dto.CollectionsDtos.StageEventView(
                 e.getAction(), e.getDpd(), e.getActorId(),
                 e.getActorId() == null ? null : names.get(e.getActorId()),
-                e.getActorRole(), e.getNote(), e.getCreatedAt())).toList();
+                e.getActorRole(), e.getNote(), e.getCreatedAt(),
+                e.getFromOfficerId(), e.getFromOfficerId() == null ? null : names.get(e.getFromOfficerId()),
+                e.getToOfficerId(), e.getToOfficerId() == null ? null : names.get(e.getToOfficerId()))).toList();
     }
 
     /** Null when the loan may be sent to Recovery, else the refusal code. */
@@ -879,14 +904,31 @@ public class CollectionsService {
     }
 
     private void recordStageEvent(CollectionCase c, String action, int dpd, String note) {
+        recordStageEvent(c, action, dpd, note, null, null);
+    }
+
+    /**
+     * The one writer of the case trail (V112): appends {@code action} for case {@code c}, stamped with the
+     * current DPD, actor and acting role, in the caller's transaction. Sibling services (payments,
+     * settlements, debits) call this.
+     */
+    public void recordCaseEvent(CollectionCase c, String action, String note, Long fromOfficerId, Long toOfficerId) {
+        recordStageEvent(c, action, dpdOfCase(c), note, fromOfficerId, toOfficerId);
+    }
+
+    private void recordStageEvent(CollectionCase c, String action, int dpd, String note,
+                                  Long fromOfficerId, Long toOfficerId) {
         com.navix.collections.entity.CollectionStageEvent e = new com.navix.collections.entity.CollectionStageEvent();
         e.setCaseId(c.getId());
         e.setLoanId(c.getLoanId());
         e.setAction(action);
         e.setDpd(dpd);
-        e.setActorId(actorStaffIdOrNull());
+        // A borrower-raised complaint is trailed too; its actor id is a customer id, never a staff id.
+        e.setActorId("BORROWER".equals(ActorContext.get().role()) ? null : actorStaffIdOrNull());
         e.setActorRole(ActorContext.get().role());
-        e.setNote(note);
+        e.setNote(trimNote(note));
+        e.setFromOfficerId(fromOfficerId);
+        e.setToOfficerId(toOfficerId);
         stageEvents.save(e);
     }
 
@@ -916,7 +958,10 @@ public class CollectionsService {
         log.setProofRef(proofRef);
         log.setLoggedAt(Instant.now());
         log.setLoggedByStaffId(actorStaffIdOrNull());
-        return interactionRepository.save(log);
+        InteractionLog saved = interactionRepository.save(log);
+        recordCaseEvent(c, com.navix.collections.entity.CollectionStageEvent.INTERACTION_LOGGED,
+                type + (outcome == null ? "" : " - " + outcome), null, null);
+        return saved;
     }
 
     @Transactional(readOnly = true)

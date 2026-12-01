@@ -20,8 +20,9 @@ import {
   type CollectionStage,
 } from "@/lib/collections/stage";
 import { errMessage } from "@/components/staff/live-pipeline";
-import { CasePaymentsCard, RecordPaymentCard, uploadPaymentProof } from "@/components/staff/collection-payments";
+import { CasePaymentsCard, RecordPaymentCard, SendPayLinkCard, uploadPaymentProof } from "@/components/staff/collection-payments";
 import { PaymentProofLink } from "@/components/ui/payment-proof-link";
+import { CaseComplaintsBadge } from "@/components/staff/complaints/case-complaints-badge";
 import { ProofFilePicker } from "@/components/ui/proof-viewer";
 import { LoanSelector, todayISO, useSelectedLoanId } from "@/components/staff/customer-360/loan-card";
 import type { TabCtx } from "@/components/staff/customer-360/types";
@@ -203,6 +204,8 @@ export function CollectionsTab(ctx: TabCtx) {
             <div className="space-y-3">
               <CasePaymentsCard caseId={c.id} />
               {canInteract && <RecordPaymentCard caseId={c.id} onRaised={changed} />}
+              {canInteract && <SendPayLinkCard caseId={c.id} onSent={changed} />}
+              <CaseComplaintsBadge customerId={ctx.customerId} loanId={c.loanId} />
               <p className="text-[8.8px] text-muted">
                 Verified repayments and the full ledger are on the{" "}
                 <button type="button" className="font-semibold text-navy underline" onClick={() => ctx.onTabChange?.("repayment")}>

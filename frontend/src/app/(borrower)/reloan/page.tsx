@@ -11,6 +11,7 @@ import { borrowerApi, paiseToINR, ApplicationApiError, type ApplicationView } fr
 import { formatApiError } from "@/lib/api/errors";
 import { ActiveLoanNotice } from "@/components/borrower/active-loan-notice";
 import { preferredApprovedAmountPaise } from "@/lib/borrower-flow";
+import { ProfileCompletionCard, PROFILE_COMPLETION_KEY } from "@/components/borrower/profile-completion-card";
 
 /**
  * Returning-borrower reborrow (live). A repeat borrower in good standing is pre-approved — one tap
@@ -26,6 +27,8 @@ export default function ReloanPage() {
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [noPrior, setNoPrior] = React.useState(false);
+  // PROFILE_INCOMPLETE: an old case must add its Aadhaar number / address first; the card is shown inline.
+  const [needsProfile, setNeedsProfile] = React.useState(false);
 
   if (!mounted) {
     return (
@@ -76,6 +79,11 @@ export default function ReloanPage() {
     } catch (e) {
       if (e instanceof ApplicationApiError && e.code === "NO_PRIOR_LOAN") {
         setNoPrior(true);
+      } else if (e instanceof ApplicationApiError && e.code === "PROFILE_INCOMPLETE") {
+        setNeedsProfile(true);
+        // Also surface the server's message: if the card can't load, the borrower still knows what to do.
+        setError(formatApiError(e, "Please complete your profile (Aadhaar and address) from your Profile page."));
+        void queryClient.invalidateQueries({ queryKey: PROFILE_COMPLETION_KEY });
       } else {
         // A live-app block (an application/loan already in flight) → the matching existing screen;
         // any other backend error surfaces inline.
@@ -120,6 +128,14 @@ export default function ReloanPage() {
           {busy ? <Loader2 size={16} className="animate-spin" /> : <RotateCw size={16} />}
           {busy ? "Checking…" : "Borrow again"}
         </button>
+        {needsProfile && (
+          <div className="mt-5 text-left">
+            <ProfileCompletionCard
+              intro="Please add these details first, then tap Borrow again."
+              onCompleted={() => setNeedsProfile(false)}
+            />
+          </div>
+        )}
         {error && (
           <div className="mt-3 flex items-center justify-center gap-1.5 text-sm text-error-600">
             <AlertTriangle size={14} /> {error}

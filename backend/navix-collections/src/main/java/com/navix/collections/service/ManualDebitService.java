@@ -109,7 +109,22 @@ public class ManualDebitService {
         CurrentActor actor = ActorContext.get();
         String label = actor == null ? "staff" : actor.name() + " (" + actor.role() + ", id " + actor.id() + ")";
         log.info("Debit cancel requested loanId={} debitId={} by={}", loanId, debitId, label);
-        return debits.cancel(loanId, debitId, label);
+        DebitDirectory.DebitRecord cancelled = debits.cancel(loanId, debitId, label);
+        caseRepository.findByLoanId(loanId).ifPresent(c -> trail(c, com.navix.collections.entity.CollectionStageEvent.DEBIT_CANCELLED, "Debit " + debitId + " cancelled"));
+        return cancelled;
+    }
+
+    /**
+     * Case-trail row (V112). This service is deliberately not transactional (the debit call must not sit in
+     * a DB transaction), so the money has already moved when we get here: a trail failure is logged, never
+     * allowed to turn a presented debit into an error.
+     */
+    private void trail(CollectionCase c, String action, String note) {
+        try {
+            collectionsService.recordCaseEvent(c, action, note, null, null);
+        } catch (RuntimeException e) {
+            log.error("Case trail write failed caseId={} action={}", c.getId(), action, e);
+        }
     }
 
     private void requireCaseAccess(Long loanId) {
@@ -160,6 +175,8 @@ public class ManualDebitService {
         // The debit row stores actor + MANUAL trigger + amount once created (see DebitServiceTest).
         log.info("Manual debit requested loanId={} actor={} role={} actingRole={} amountPaise={} trigger=MANUAL",
                 loanId, actorId, role, actor.actingRole(), amountPaise);
-        return debits.presentForCase(loanId, amountPaise, actorId);
+        DebitDirectory.Result result = debits.presentForCase(loanId, amountPaise, actorId);
+        trail(c, com.navix.collections.entity.CollectionStageEvent.DEBIT_PRESENTED, "Manual debit presented, " + (amountPaise == null ? "full outstanding" : "Rs." + amountPaise / 100));
+        return result;
     }
 }

@@ -15,6 +15,7 @@ import static com.navix.notification.catalog.RecipientPolicy.TO_ACCOUNTANTS;
 import static com.navix.notification.catalog.RecipientPolicy.TO_ADMINS;
 import static com.navix.notification.catalog.RecipientPolicy.TO_ASSIGNED_EXECUTIVE;
 import static com.navix.notification.catalog.RecipientPolicy.TO_BORROWER;
+import static com.navix.notification.catalog.RecipientPolicy.TO_COLLECTION_HEADS;
 import static com.navix.notification.catalog.RecipientPolicy.TO_STAGE_EXECUTIVES;
 import static com.navix.notification.catalog.RecipientPolicy.TO_STAGE_APPROVERS;
 import static com.navix.notification.catalog.RecipientPolicy.TO_STAGE_HEADS;
@@ -133,6 +134,8 @@ public enum NotificationType {
     // The *_STAGE_* policies follow the case's stage (Recovery once the Collection Head has sent it there,
     // V111): a recovery case reaches both teams' Heads (collections keeps working it) and Admin decides
     // its money; a collection case never pings the external recovery agency.
+    // A complaint was logged (borrower or staff): Admin + the Collection Head see it. IN_APP only - no DLT.
+    COMPLAINT_RAISED(COLLECTIONS, Set.of(IN_APP), Set.of(TO_ADMINS, TO_COLLECTION_HEADS)),
     COLLECTION_CASE_OPENED(COLLECTIONS, Set.of(IN_APP), Set.of(TO_STAGE_HEADS, TO_STAGE_EXECUTIVES)),
     // The Collection Head sent a case to Recovery — new work in the Recovery Head's queue.
     CASE_SENT_TO_RECOVERY(COLLECTIONS, Set.of(IN_APP), Set.of(TO_RECOVERY_HEADS)),

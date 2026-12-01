@@ -105,6 +105,7 @@ public class ApplicationFlowService {
     private final CustomerBlocklistKeys blocklistKeys;
     private final com.navix.common.blocklist.BlocklistMirror blocklistMirror;
     private final BreRuleService bre;
+    private final ProfileCompletionService profileCompletion;
 
     /** Loan statuses that mean money is still owed past the due date — never fully repaid. */
     private static final Set<LoanStatus> DELINQUENT_LOAN_STATUSES =
@@ -272,6 +273,12 @@ public class ApplicationFlowService {
         boolean disqualified = bre.isOn(BreRuleCatalog.PAST_DELINQUENCY_REJECT) && isDisqualifiedByHistory(customerId);
         if (!hasRepaidLoan(customerId) && !disqualified) {
             throw new BusinessException("NO_PRIOR_LOAN", "No repaid advance found to borrow against");
+        }
+        // Old cases lack the Aadhaar number / structured address (V75 / V114). A file headed for the auto-reject
+        // below is turned away as before; everyone else completes the profile first (the /reloan page shows the card).
+        if (!disqualified && profileCompletion.status(customerId).missing()) {
+            throw new BusinessException("PROFILE_INCOMPLETE",
+                    "Please complete your profile (Aadhaar number and address) to continue");
         }
         Long salaryPaise = prior.getMonthlySalaryPaise();
         // An ADMIN limit override outlives the application it was set on, so it must be resolved
@@ -1572,6 +1579,14 @@ public class ApplicationFlowService {
         copy.setMobile(prior.getMobile());
         copy.setDob(prior.getDob());
         copy.setAddress(prior.getAddress());
+        copy.setCommHouseNo(prior.getCommHouseNo());
+        copy.setCommBuilding(prior.getCommBuilding());
+        copy.setCommStreet(prior.getCommStreet());
+        copy.setCommLandmark(prior.getCommLandmark());
+        copy.setCommCity(prior.getCommCity());
+        copy.setCommDistrict(prior.getCommDistrict());
+        copy.setCommState(prior.getCommState());
+        copy.setCommPincode(prior.getCommPincode());
         copy.setEmployer(prior.getEmployer());
         copy.setUan(prior.getUan());
         copy.setEmploymentStatus(prior.getEmploymentStatus());

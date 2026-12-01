@@ -26,7 +26,7 @@ import java.util.Set;
 
 /**
  * The Recovery dashboard: every case the Collection Head has <b>sent to Recovery</b> ({@link
- * CollectionStage#RECOVERY}, {@code collection_case.sent_to_recovery_at}, V111 — only loans more than 7 days
+ * CollectionStage#RECOVERY}, {@code collection_case.sent_to_recovery_at}, V111 — only loans more than 6 days
  * past due may be sent). One page answers, in order: how big is the recovery book and who holds it, what
  * came in this period, where the book sits by age, how many due loans Collections cured before handing
  * over, and which cases need a human today.
@@ -58,7 +58,7 @@ public class RecoveryDashboardService {
     // ---- response ---------------------------------------------------------------------------
 
     /**
-     * @param recoveryStartDpd the first DPD on which a case may be sent to Recovery (8) — the UI prints it
+     * @param recoveryStartDpd the first DPD on which a case may be sent to Recovery (7) — the UI prints it
      * @param scopeLabel       "Whole recovery book" / "Your recovery cases" / "Selected staff"
      */
     public record Recovery(int recoveryStartDpd, String asOf, String from, String to, String scopeLabel,

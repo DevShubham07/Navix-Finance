@@ -36,7 +36,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 /**
  * The Collection → Recovery handover (V111): nothing goes to Recovery by itself — the Collection Head (or
- * ADMIN) sends a case there, and only once its loan is more than 7 days past due. The collections team keeps
+ * ADMIN) sends a case there, and only once its loan is more than 6 days past due. The collections team keeps
  * working a case it has sent; the external agency reaches only cases that were sent.
  */
 @ExtendWith(MockitoExtension.class)
@@ -93,11 +93,11 @@ class RecoveryStageTest {
 
     @Test
     void theStageIsTheHandoverNotTheDpd() {
-        assertThat(CollectionStage.RECOVERY_START_DPD).isEqualTo(8);
+        assertThat(CollectionStage.RECOVERY_START_DPD).isEqualTo(7);
         assertThat(CollectionStage.of(false)).isEqualTo(CollectionStage.COLLECTION);
         assertThat(CollectionStage.of(true)).isEqualTo(CollectionStage.RECOVERY);
-        assertThat(CollectionStage.eligibleForRecovery(7)).isFalse();
-        assertThat(CollectionStage.eligibleForRecovery(8)).isTrue();
+        assertThat(CollectionStage.eligibleForRecovery(6)).isFalse();
+        assertThat(CollectionStage.eligibleForRecovery(7)).isTrue();
         // Collections acts on both stages; the agency only on Recovery.
         assertThat(CollectionStage.RECOVERY.actionableBy("COLLECTION_HEAD")).isTrue();
         assertThat(CollectionStage.RECOVERY.actionableBy("COLLECTION_EXECUTIVE")).isTrue();
@@ -147,13 +147,13 @@ class RecoveryStageTest {
     }
 
     @Test
-    void onlyLiveLoansMoreThanSevenDaysPastDueCanBeSent() {
+    void onlyLiveLoansMoreThanSixDaysPastDueCanBeSent() {
         as("100", "COLLECTION_HEAD");
         CollectionCase sent = new CollectionCase();
         sent.setLoanId(4L);
         sent.setSentToRecoveryAt(java.time.Instant.now());
         when(loanDirectory.findLoans(List.of(1L, 3L, 4L, 5L))).thenReturn(Map.of(
-                1L, loan(1L, "OVERDUE", 7), 3L, loan(3L, "CLOSED", 40), 4L, loan(4L, "OVERDUE", 20)));
+                1L, loan(1L, "OVERDUE", 6), 3L, loan(3L, "CLOSED", 40), 4L, loan(4L, "OVERDUE", 20)));
         when(caseRepository.findFirstByLoanIdOrderByCreatedAtDesc(4L)).thenReturn(Optional.of(sent));
 
         var result = service.sendToRecovery(List.of(1L, 3L, 4L, 5L), null);
@@ -368,5 +368,38 @@ class RecoveryStageTest {
         assertThat(service.pinnedStageOrNull()).isEqualTo(CollectionStage.RECOVERY);
         as("100", "COLLECTION_HEAD");
         assertThat(service.pinnedStageOrNull()).isNull();
+    }
+    @Test
+    void theAgencyNeverSeesMandateOrDebitDataOnTheWorklistButStillSeesAnOpenComplaint() {
+        when(worklistQuery.pageIds(any(), any(), org.mockito.ArgumentMatchers.anyInt(),
+                org.mockito.ArgumentMatchers.anyInt(), any(), any())).thenReturn(List.of(2L));
+        when(loanDirectory.findLoans(List.of(2L))).thenReturn(Map.of(2L, loan(2L, "OVERDUE", 10)));
+        java.time.Instant at = java.time.Instant.now();
+        when(worklistQuery.enachFor(List.of(2L))).thenReturn(Map.of(2L,
+                new CollectionsWorklistQuery.EnachInfo("ACTIVE", "FAILED", at, true)));
+
+        as("100", "COLLECTION_HEAD");
+        var head = service.worklistPage(null, null, null, null, null, 1, 25, null, null, Map.of()).rows().get(0);
+        assertThat(head.mandateStatus()).isEqualTo("ACTIVE");
+        assertThat(head.lastDebitStatus()).isEqualTo("FAILED");
+        assertThat(head.lastDebitAt()).isEqualTo(at);
+        assertThat(head.openComplaint()).isTrue();
+
+        as("200", "RECOVERY_HEAD");
+        var agency = service.worklistPage(null, null, null, null, null, 1, 25, null, null, Map.of()).rows().get(0);
+        assertThat(agency.mandateStatus()).isNull();
+        assertThat(agency.lastDebitStatus()).isNull();
+        assertThat(agency.lastDebitAt()).isNull();
+        assertThat(agency.openComplaint()).isTrue();
+    }
+
+    @Test
+    void theAgencyCannotFilterOrFacetOnMandateStatus() {
+        as("200", "RECOVERY_HEAD");
+        assertThat(service.worklistFacet("enachStatus", null, null, null, null, null, null, Map.of()).values()).isEmpty();
+        service.worklistPage(null, null, null, null, null, 1, 25, null, null, Map.of("f.enachStatus", "in:FAILED"));
+        ArgumentCaptor<com.navix.common.query.FilterSpec> spec = ArgumentCaptor.forClass(com.navix.common.query.FilterSpec.class);
+        verify(worklistQuery).count(any(), spec.capture());
+        assertThat(spec.getValue().get("enachStatus")).isNull();
     }
 }

@@ -70,12 +70,26 @@ class RecoveryAgencyFirewallTest {
                 {"POST", "/api/customers/42/mobile/request-otp"}, {"POST", "/api/applications/7/mandate/7/cancel-active"},
                 {"POST", "/api/applications/7/mandate/change-account"}, {"POST", "/api/applications/7/mandate/invite"},
                 {"POST", "/api/applications/7/sanction"}, {"POST", "/api/applications/7/documents"},
-                {"DELETE", "/api/applications/7/documents/3"}, {"POST", "/api/loan/9/repayments"}}) {
+                {"DELETE", "/api/applications/7/documents/3"}, {"POST", "/api/loan/9/repayments"},
+                // V114: adding an Aadhaar number / address is a write the agency never gets.
+                {"POST", "/api/customers/42/aadhaar"}, {"PUT", "/api/customers/42/comm-address"},
+                {"POST", "/api/applications/profile-completion/aadhaar"},
+                {"PUT", "/api/applications/profile-completion/address"}}) {
             assertThat(RecoveryAgencyFirewall.allowed(w[0], w[1])).as(w[0] + " " + w[1]).isFalse();
         }
         // The agency's own work areas keep their writes (scoped by the services).
         assertThat(RecoveryAgencyFirewall.allowed("POST", "/api/collections/cases/x/interactions")).isTrue();
         assertThat(RecoveryAgencyFirewall.allowed("POST", "/api/staff")).isTrue();
+    }
+
+    @Test
+    void theAgencyMayLogComplaintsAndSendPayLinksButNotRaiseBorrowerComplaints() {
+        // Staff side lives under /api/collections (the services scope it to the agency's own book).
+        assertThat(RecoveryAgencyFirewall.allowed("POST", "/api/collections/cases/x/pay-link")).isTrue();
+        assertThat(RecoveryAgencyFirewall.allowed("GET", "/api/collections/complaints")).isTrue();
+        assertThat(RecoveryAgencyFirewall.allowed("POST", "/api/collections/complaints")).isTrue();
+        // The borrower endpoint shares /api/applications, a read-only area for the agency: no writes.
+        assertThat(RecoveryAgencyFirewall.allowed("POST", "/api/applications/complaints")).isFalse();
     }
 
     @Test

@@ -2,18 +2,25 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
 import { MapPin, Loader2, Navigation } from "lucide-react";
 import { Reassurance } from "@/components/borrower/reassurance";
 import { StepResultBanner } from "@/components/borrower/step-result-banner";
 import { saveProfileSlice } from "@/lib/onboarding";
 import { useOffer, completeOfferStep, nextOfferRoute, prevOfferRoute } from "@/lib/offer";
-import { verificationApi, type StepResult } from "@/lib/api/applications";
+import { CommAddressForm } from "@/components/borrower/comm-address-form";
+import { borrowerApi, verificationApi, type StepResult } from "@/lib/api/applications";
 import { formatApiError } from "@/lib/api/errors";
 
 /**
  * Screen 7: geo address verification. Geo tagging is mandatory — there is no typed-address fallback;
  * a borrower who blocks location stays here until they allow it. The backend refuses a request without
  * coordinates (LOCATION_REQUIRED).
+ *
+ * Below the geolocation sits the structured communication address (V114). The step advances once the
+ * location is captured AND the address is saved — or already on file, or the borrower skips after a failed
+ * save (a backend hiccup never traps them; the dashboard card asks again later). The server-side journey
+ * step is untouched: it still keys on the geo ADDRESS check alone.
  */
 export default function LoanAddressPage() {
   const router = useRouter();
@@ -21,6 +28,29 @@ export default function LoanAddressPage() {
   const [busy, setBusy] = React.useState(false);
   const [result, setResult] = React.useState<StepResult | null>(null);
   const [error, setError] = React.useState<string>();
+  const [geoDone, setGeoDone] = React.useState(false);
+  const [addrSaved, setAddrSaved] = React.useState(false);
+  const [saveFailed, setSaveFailed] = React.useState(false);
+  const [skipped, setSkipped] = React.useState(false);
+  const advanced = React.useRef(false);
+
+  // What is already on the profile (a reborrow carries the address over). A failed read fails open.
+  const profileQ = useQuery({
+    queryKey: ["live-profile", appId],
+    queryFn: () => borrowerApi.getProfile(appId as number),
+    enabled: appId != null,
+    retry: false,
+  });
+  const p = profileQ.data;
+  const addressOk = addrSaved || skipped || !!p?.commHouseNo || profileQ.isError;
+  const geoResolved = result?.derived as Record<string, unknown> | undefined;
+  const str = (v: unknown) => (typeof v === "string" && v ? v : null);
+
+  React.useEffect(() => {
+    if (appId == null || !geoDone || !addressOk || profileQ.isLoading || advanced.current) return;
+    advanced.current = true;
+    void completeOfferStep(appId, "OFFER_ADDRESS", router, nextOfferRoute("address"));
+  }, [appId, geoDone, addressOk, profileQ.isLoading, router]);
 
   const verifyCoords = async (latitude: number, longitude: number) => {
     if (appId == null) return;
@@ -39,7 +69,7 @@ export default function LoanAddressPage() {
       // Never blocks once the location is captured: an unresolved address is REVIEW for staff
       // (revamp.md decision 11), and the coordinates themselves are on the check.
       if (r.status === "PASS" || r.status === "REVIEW") {
-        void completeOfferStep(appId, "OFFER_ADDRESS", router, nextOfferRoute("address"));
+        setGeoDone(true);
       }
     } catch (err) {
       setError(formatApiError(err, "Could not verify your location — please try again."));
@@ -95,6 +125,31 @@ export default function LoanAddressPage() {
         </div>
         <StepResultBanner result={result} />
         {error ? <p role="alert" className="mt-3 text-sm text-error-600">{error}</p> : null}
+
+        <div className="mt-6">
+          <h3 className="font-serif text-lg text-navy">Your full address</h3>
+          <p className="mb-3 text-sm text-muted">
+            {geoDone && !addressOk
+              ? "Location captured. Add your house number and PIN code to continue."
+              : "This is the address we will use to write to you. House number and PIN code are required."}
+          </p>
+          <CommAddressForm
+            initial={{
+              houseNo: p?.commHouseNo, building: p?.commBuilding, street: p?.commStreet, landmark: p?.commLandmark,
+              city: p?.commCity, district: p?.commDistrict ?? str(geoResolved?.district),
+              state: p?.commState ?? str(geoResolved?.state), pincode: p?.commPincode ?? str(geoResolved?.pincode),
+            }}
+            onSave={(a) => borrowerApi.saveCommAddress(a)}
+            onSaved={() => { setSaveFailed(false); setAddrSaved(true); }}
+            onSaveFailed={() => setSaveFailed(true)}
+            submitLabel={geoDone ? "Save address and continue" : "Save address"}
+          />
+          {saveFailed && geoDone && !addrSaved ? (
+            <button type="button" onClick={() => setSkipped(true)} className="btn btn-outline btn-sm mt-3">
+              Skip for now
+            </button>
+          ) : null}
+        </div>
       </div>
       {back ? (
         <div className="mt-8">

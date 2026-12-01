@@ -184,9 +184,9 @@ export const NAV: NavGroup[] = [
         sub: LOAN_SEGMENTS.map((seg) => ({ label: LOAN_SEGMENT_LABEL[seg], seg, tone: LOAN_SEGMENT_TONE[seg] })),
       },
       // Recovery roles open the same register pinned server-side to the cases sent to Recovery.
-      { label: "DPD buckets (all loans)", href: "/staff/collections", Icon: HandCoins, perm: ["collections:interact", "collections:manage", "collections:overview"], collectionBuckets: true, labelFor: { COLLECTION_EXECUTIVE: "My DPD cases", RECOVERY_HEAD: "Recovery cases (DPD 8+)", RECOVERY_EXECUTIVE: "My recovery cases" } },
+      { label: "DPD buckets (all loans)", href: "/staff/collections", Icon: HandCoins, perm: ["collections:interact", "collections:manage", "collections:overview"], collectionBuckets: true, labelFor: { COLLECTION_EXECUTIVE: "My DPD cases", RECOVERY_HEAD: "Hard Recovery cases (DPD 7+)", RECOVERY_EXECUTIVE: "My recovery cases" } },
       // The Admin overview's Recovery tab as a direct link; a Recovery Head/Executive's Dashboard IS it.
-      { label: "Recovery dashboard", href: "/staff/dashboard?tab=recovery", Icon: ShieldAlert, perm: "recovery:dashboard" },
+      { label: "Hard Recovery dashboard", href: "/staff/dashboard?tab=recovery", Icon: ShieldAlert, perm: "recovery:dashboard" },
       // Every eMandate and NACH debit across the book. loan:register is exactly COLLECTION_HEAD + ADMIN — the
       // same pair the backend allowlists (MandateDashboardService). Not flag-gated: debits already taken stay
       // auditable with digio-debit off.
@@ -195,6 +195,9 @@ export const NAV: NavGroup[] = [
       // collections:overview lets the Admin working role read every settlement across the book
       // ("Total settlements") — read-only there; deciding still needs the Collection Head role.
       { label: "Settlements", href: "/staff/collections/settlements", Icon: Handshake, perm: ["collections:interact", "collections:manage", "collections:overview"], labelFor: { ADMIN: "Total settlements", COLLECTION_HEAD: "Settlement approvals", COLLECTION_EXECUTIVE: "My settlements", RECOVERY_HEAD: "Recovery settlements", RECOVERY_EXECUTIVE: "My settlements" } },
+      // Complaints: same reach as the case screens; the page and API scope the rows (executives and the
+      // agency only see cases they can reach) and only Heads/ADMIN assign and resolve.
+      { label: "Complaints", href: "/staff/collections/complaints", Icon: ShieldAlert, perm: ["collections:interact", "collections:manage", "collections:overview"] },
       // Refunds owed is a cross-book finance view, not case-scoped, so it follows the backend's own
       // COLLECTION_HEAD/ADMIN rule rather than collections:interact.
       // Deliberately NOT flag-gated: if digio-debit is switched off during an incident, the money already

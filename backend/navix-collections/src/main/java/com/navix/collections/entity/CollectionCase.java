@@ -57,7 +57,7 @@ public class CollectionCase {
 
     /**
      * When the Collection Head (or ADMIN) sent the case to Recovery (V111). Null = Collection stage. The
-     * stage is this flag, never the DPD: DPD 8+ only makes a case ELIGIBLE to be sent.
+     * stage is this flag, never the DPD: DPD 7+ only makes a case ELIGIBLE to be sent.
      */
     @Column(name = "sent_to_recovery_at")
     private Instant sentToRecoveryAt;

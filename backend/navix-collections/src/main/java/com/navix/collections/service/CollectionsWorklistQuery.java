@@ -84,7 +84,14 @@ public class CollectionsWorklistQuery {
                        p.full_name, p.pan, p.mobile, p.employer, p.monthly_salary_paise as salary,
                        case when cc0.sent_to_recovery_at is not null
                             then 'RECOVERY' else 'COLLECTION' end as stage,
-                       cc.owner_id as officer_id, su.name as officer_name
+                       cc.owner_id as officer_id, su.name as officer_name,
+                       -- Newest mandate of the customer, grouped for the eNACH filter. Only evaluated when a
+                       -- request filters on it (ix_mandate_customer); the recovery agency filter is dropped.
+                       coalesce((select case when mm.cancelled_at is not null
+                                              or mm.status in ('AUTHORIZATION_FAILED', 'EXPIRED', 'BANK_UNSUPPORTED') then 'FAILED'
+                                             when mm.status = 'ACTIVE' then 'ACTIVE' else 'PENDING' end
+                                 from mandate mm where mm.customer_id = l.customer_id
+                                 order by mm.id desc fetch first 1 row only), 'NONE') as enach_status
                 from loan l
                 left join (select distinct on (a.loan_id) a.loan_id, a.id as app_id
                            from loan_application a where a.loan_id is not null
@@ -146,6 +153,7 @@ public class CollectionsWorklistQuery {
             .column("dpd", "w.dpd", NUM)
             .column("bucketLabel", "w.bucket", IN, TEXT)
             .column("officerName", "w.officer_id", IN)
+            .column("enachStatus", "w.enach_status", IN)
             .build();
 
     private final NamedParameterJdbcTemplate jdbc;
@@ -209,6 +217,41 @@ public class CollectionsWorklistQuery {
         List<String> base = baseClauses(filter, true, params);
         return SqlFacets.facet(jdbc, WORKLIST_CTE, "wl w", String.join(" and ", base), spec, FILTER_COLUMNS,
                 column, params);
+    }
+
+    /** What the head's desk shows beside a loan: its customer's newest mandate, the loan's last debit, open complaints. */
+    public record EnachInfo(String mandateStatus, String lastDebitStatus, java.time.Instant lastDebitAt,
+                            boolean openComplaint) {
+    }
+
+    /**
+     * {@link EnachInfo} for the ids on one page: index-backed lookups per loan
+     * (mandate.customer_id, mandate_debit.loan_id, complaint.loan_id / customer_id), never the whole book.
+     */
+    public Map<Long, EnachInfo> enachFor(List<Long> loanIds) {
+        Map<Long, EnachInfo> out = new java.util.HashMap<>();
+        if (loanIds.isEmpty()) {
+            return out;
+        }
+        jdbc.query("""
+                select l.id,
+                       (select case when mm.cancelled_at is not null then 'CANCELLED' else mm.status end
+                        from mandate mm where mm.customer_id = l.customer_id
+                        order by mm.id desc fetch first 1 row only) as mandate_status,
+                       ld.status as debit_status, coalesce(ld.updated_at, ld.created_at) as debit_at,
+                       exists (select 1 from complaint c
+                               where c.status in ('OPEN', 'IN_PROGRESS')
+                                 and (c.loan_id = l.id or (c.loan_id is null and c.customer_id = l.customer_id))) as open_complaint
+                from loan l
+                left join lateral (select d.status, d.updated_at, d.created_at from mandate_debit d
+                                   where d.loan_id = l.id order by d.id desc fetch first 1 row only) ld on true
+                where l.id in (:ids)
+                """, new MapSqlParameterSource("ids", loanIds), rs -> {
+            java.sql.Timestamp at = rs.getTimestamp("debit_at");
+            out.put(rs.getLong("id"), new EnachInfo(rs.getString("mandate_status"), rs.getString("debit_status"),
+                    at == null ? null : at.toInstant(), rs.getBoolean("open_complaint")));
+        });
+        return out;
     }
 
     private static String orderBy(String sort, String dir) {

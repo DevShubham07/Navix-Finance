@@ -2,7 +2,7 @@
 
 /**
  * The Collection → Recovery handover (V111). Nothing goes to Recovery by itself: the Collection Head (or
- * Admin) sends a loan there once it is more than 7 days past due, and can recall it. The collections team
+ * Admin) sends a loan there once it is more than 6 days past due, and can recall it. The collections team
  * keeps working a case it has sent; the external recovery agency reaches only sent cases.
  *
  *  - `SendToRecoveryDialog` — one or many loans (the DPD register's selection, or a single case).
@@ -34,6 +34,25 @@ const HANDOVER_INVALIDATE_KEYS = [
   ["staff-dashboard-queue"],
   ["dashboard"],
 ] as const;
+
+/** Human labels for the case audit trail (collection_stage_event.action). */
+const TRAIL_LABEL: Record<string, string> = {
+  SENT_TO_RECOVERY: "Sent to Recovery",
+  RECALLED: "Recalled to Collections",
+  ASSIGNED: "Assigned",
+  INTERACTION_LOGGED: "Interaction logged",
+  PAYMENT_RAISED: "Payment recorded",
+  PAYMENT_APPROVED: "Payment approved",
+  PAYMENT_REJECTED: "Payment rejected",
+  SETTLEMENT_PROPOSED: "Settlement proposed",
+  SETTLEMENT_APPROVED: "Settlement approved",
+  SETTLEMENT_REJECTED: "Settlement rejected",
+  DEBIT_PRESENTED: "NACH debit presented",
+  DEBIT_CANCELLED: "NACH debit cancelled",
+  PAY_LINK_SENT: "Pay link sent",
+  COMPLAINT_RAISED: "Complaint raised",
+  COMPLAINT_UPDATED: "Complaint updated",
+};
 
 function useInvalidateHandover() {
   const qc = useQueryClient();
@@ -238,7 +257,6 @@ export function RecoveryHandoverPanel({
     queryKey: ["collection-stage-history", kase?.id],
     queryFn: () => collectionsApi.stageHistory(kase!.id),
     enabled: kase?.id != null,
-    staleTime: 30_000,
   });
 
   return (
@@ -291,10 +309,11 @@ export function RecoveryHandoverPanel({
         <ul className="mt-2 space-y-1 border-t border-line pt-2 text-xs text-muted">
           {historyQ.data!.map((e, i) => (
             <li key={i}>
-              <span className="font-semibold text-ink">
-                {e.action === "SENT_TO_RECOVERY" ? "Sent to Recovery" : "Recalled to Collections"}
-              </span>{" "}
-              · {formatDateTime(e.at)} · {e.actorName ?? e.actorRole ?? "System"} · DPD {e.dpd}
+              <span className="font-semibold text-ink">{TRAIL_LABEL[e.action] ?? e.action}</span>
+              {(e.fromOfficerId != null || e.toOfficerId != null) &&
+                ` ${e.fromOfficerName ?? "Unassigned"} → ${e.toOfficerName ?? "Unassigned"}`}{" "}
+              · {formatDateTime(e.at)} · {e.actorName ?? "System"}
+              {e.actorRole ? ` (${e.actorRole.replace(/_/g, " ").toLowerCase()})` : ""} · DPD {e.dpd}
               {e.note ? ` — “${e.note}”` : ""}
             </li>
           ))}

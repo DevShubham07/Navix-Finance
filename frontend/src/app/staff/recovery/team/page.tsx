@@ -5,7 +5,7 @@
  * password, or e-mail an invite, and enable / disable them. The recovery agency is an external
  * organisation, so the server (StaffService / InviteService) lets this role manage Recovery Executives
  * and nothing else; ADMIN can open the page too. Executives see only the recovery customers (loans more
- * than 7 days past due) whose cases they hold — never the rest of the customer database.
+ * than 6 days past due) whose cases they hold — never the rest of the customer database.
  */
 
 import * as React from "react";

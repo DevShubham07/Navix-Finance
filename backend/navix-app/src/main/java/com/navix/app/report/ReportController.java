@@ -8,6 +8,9 @@ import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -35,6 +38,19 @@ public class ReportController {
     public ApiResponse<Report> run(@PathVariable String key, @RequestParam(required = false) String from,
                                    @RequestParam(required = false) String to) {
         return ApiResponse.ok(service.run(key, date(from), date(to)));
+    }
+
+    /** The same report as a typed .xlsx download; same authz as {@link #run} (checked inside the service). */
+    @GetMapping("/{key}/xlsx")
+    public ResponseEntity<byte[]> xlsx(@PathVariable String key, @RequestParam(required = false) String from,
+                                       @RequestParam(required = false) String to) {
+        Report r = service.run(key, date(from), date(to));
+        String span = r.from() == null ? "all-time" : r.from() + "-" + r.to();
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + r.key() + "-" + span + ".xlsx\"")
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .body(ReportXlsxWriter.write(r));
     }
 
     private static LocalDate date(String s) {

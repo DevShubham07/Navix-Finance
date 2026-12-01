@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, HandCoins, Loader2, ShieldCheck, XCircle } from "lucide-react";
+import { CheckCircle2, HandCoins, Loader2, Send, ShieldCheck, XCircle } from "lucide-react";
 import { EmptyState, ErrorState, Input, Select, Skeleton, StatusBadge, toast } from "@/components/ui";
 import { PaymentProofLink } from "@/components/ui/payment-proof-link";
 import { ProofFilePicker, ProofThumbnail } from "@/components/ui/proof-viewer";
@@ -11,6 +11,7 @@ import {
   collectionsApi,
   paiseToINR,
   rupeesToPaise,
+  sendPayLink,
   storageApi,
   COLLECTION_PAYMENT_KINDS,
   type CollectionPaymentKind,
@@ -183,6 +184,57 @@ export function RecordPaymentCard({ caseId, onRaised }: { caseId: string; onRais
         <p className="mt-2 text-xs text-muted">
           Nothing is credited to the loan until the accountant validates it against the bank.
         </p>
+      </div>
+    </PermissionGate>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Send pay link — the approved payment reminder, 08:00-19:00 IST, once per case a day
+// ---------------------------------------------------------------------------
+
+/** Whether it is currently inside the 08:00-19:00 IST contact window (the server enforces it too). */
+function insideContactHours(now = new Date()): boolean {
+  const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", hour12: false }).format(now)) % 24;
+  return hour >= 8 && hour < 19;
+}
+
+export function SendPayLinkCard({ caseId, onSent }: { caseId: string; onSent?: () => void }) {
+  const qc = useQueryClient();
+  const [open, setOpen] = React.useState(() => insideContactHours());
+  // The window opens/closes while the page is open: re-check every minute.
+  React.useEffect(() => {
+    const t = setInterval(() => setOpen(insideContactHours()), 60_000);
+    return () => clearInterval(t);
+  }, []);
+  const send = useMutation({
+    mutationFn: () => sendPayLink(caseId),
+    onSuccess: (r) => {
+      toast.success(`Payment reminder sent — ${paiseToINR(r.outstandingPaise)} outstanding.`);
+      qc.invalidateQueries({ queryKey: ["collection-stage-history"] });
+      onSent?.();
+    },
+    onError: (e) => toast.error(errMessage(e)),
+  });
+  return (
+    <PermissionGate permission="collections:interact">
+      <div className="rounded border border-line bg-white p-5 shadow-sm">
+        <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-navy">
+          <Send size={16} /> Send pay link
+        </div>
+        <p className="mb-3 text-xs text-muted">
+          Sends the borrower the approved payment reminder with the live amount and the pay link. Allowed 8am–7pm IST,
+          once per case a day.
+        </p>
+        <button
+          onClick={() => send.mutate()}
+          disabled={send.isPending || !open}
+          title={open ? undefined : "Payment links can only be sent between 8am and 7pm IST"}
+          className="btn btn-sm btn-outline btn-block disabled:opacity-50"
+        >
+          {send.isPending ? <Loader2 size={13} className="animate-spin" /> : null} Send pay link
+        </button>
+        {!open && <p className="mt-2 text-xs text-muted">Outside contact hours (8am–7pm IST).</p>}
       </div>
     </PermissionGate>
   );

@@ -134,7 +134,7 @@ backend/                       Spring Boot, Maven multi-module (com.navix)
   navix-onboarding/, navix-kyc/ legacy; their routes are denyAll in SecurityConfig — do not build on them
   navix-app/                   ★ the only bootable module: auth, SecurityConfig, JwtAuthFilter, schedulers,
                                dashboard, reports, search, skip trace, BSA, provider workbench, Flyway
-    src/main/resources/db/migration/   V1..V111 (the real schema)
+    src/main/resources/db/migration/   V1..V114 (the real schema)
   (navix-disbursement/ is a dead directory — only a stale target/, not in the pom)
 frontend/src/
   app/(marketing)/             public site — raw-HTML pages from _content/*.ts + marketing-scripts.tsx
@@ -239,11 +239,11 @@ usable UMRN, in which case the registered mandate hands the file off. A sanction
 stage is **stored** on the case (`collection_case.sent_to_recovery_at`; `navix-common` `CollectionStage`,
 mirrored in `frontend/src/lib/collections/stage.ts`): every case is **Collection** until the **Collection
 Head (or ADMIN) sends it to Recovery** — `POST /api/collections/recovery/send {loanIds, note}` (DPD register
-bulk action, or the Customer 360 Collections tab). Only a LIVE loan **more than 7 days past due**
-(`RECOVERY_START_DPD = 8`) can be sent; others come back in `skipped` (`NOT_ELIGIBLE_FOR_RECOVERY`,
+bulk action, or the Customer 360 Collections tab). Only a LIVE loan **more than 6 days past due**
+(`RECOVERY_START_DPD = 7`) can be sent; others come back in `skipped` (`NOT_ELIGIBLE_FOR_RECOVERY`,
 `LOAN_NOT_LIVE`, `ALREADY_IN_RECOVERY`). The Collection Head/ADMIN can **recall** a case with a reason
-(`POST /api/collections/cases/{id}/recall`; the agency loses reach at once). Every send/recall is appended
-to `collection_stage_event` (`GET …/cases/{id}/stage-history`). V111 kept in Recovery only the cases the
+(`POST /api/collections/cases/{id}/recall`; the agency loses reach at once). Every send/recall — and, since V112, every assign, interaction, payment, settlement and debit action — is appended
+to `collection_stage_event` (`GET …/cases/{id}/stage-history`). **Pay link** (`POST …/cases/{id}/pay-link`, `PayLinkService`) re-sends the existing `PAYMENT_OVERDUE`/`PAYMENT_DUE_SOON` reminder (no new DLT template), 08:00–19:00 IST only, once per case per IST day. **Complaints** (V113, `ComplaintService`): borrower `POST/GET /api/applications/complaints`, staff `/api/collections/complaints`; a `HARASSMENT_CONDUCT` complaint can't be resolved by the staffer it names; `COMPLAINT_RAISED` is IN_APP to Admin + Collection Heads. V111 kept in Recovery only the cases the
 agency already held (a recovery officer set); the rest went back to Collections. One `collection_case`, two
 officer slots: `assigned_officer_id` = collection officer, `recovery_officer_id` = recovery officer (null =
 the Recovery Head's "Unallocated"; cleared on send and on recall). **Collections keeps working a case after
@@ -255,7 +255,7 @@ on a recovery-stage loan is never the agency's call** (`CollectionsService.asser
 (Settlements page, `recovery:approve`) — not the Collection Head either; every other payment goes straight to
 the Accountant (or ADMIN). A send notifies the Recovery Heads (`CASE_SENT_TO_RECOVERY`); the `TO_STAGE_*`
 policies reach both Heads on a recovery case and `TO_STAGE_APPROVERS` = Collection Heads, or ADMINs on a
-recovery case. The **Recovery dashboard** (`GET /api/dashboard/recovery`, `RecoveryDashboardService`) is the
+recovery case. The **Hard Recovery dashboard** (everything sent to Recovery is labelled "Hard Recovery") (`GET /api/dashboard/recovery`, `RecoveryDashboardService`) is the
 Admin overview's "Recovery" tab and the Recovery roles' Dashboard: book/unallocated/NPA, recovered ₹ (paid on
 or after the day the case was sent), closed while in recovery, sent per day, the handover funnel,
 per-executive table and an act-first list.
@@ -319,7 +319,7 @@ sanctioned file (mismatch → `FRAUD_REJECTED` under `bre-aadhaar-mismatch-rejec
 **only** gate — disqualified → auto-reject (`PAST_DELINQUENCY`, no time box, bypassed only by an
 ADMIN one-use **reapply allowance**); clean → `PRE_APPROVED` → `SANCTIONED` via
 `carryOverForReapply`. The best unlocked **repay-now discount** offer is pinned on the new file.
-Blocked while a live application/loan exists.
+Blocked while a live application/loan exists. Old cases with no Aadhaar number on any of their profile rows or no structured communication address (V114) are refused `PROFILE_INCOMPLETE` (`ProfileCompletionService`; not applied to the delinquency auto-reject) until they add them; `/reloan` shows the completion card inline.
 
 **Invariants**
 - Every assignment, reassignment and decision is appended to `application_event`.
@@ -351,6 +351,7 @@ Seam: `frontend/src/lib/api/live-journey.ts`. The borrower can only call borrowe
      password. `submit-kyc` refuses (`KYC_INCOMPLETE`) until PAN/EMAIL/BUREAU/SALARY were attempted and
      the number + four images are on file. The number is **locked** (`AADHAAR_LOCKED`) once a provider
      has read it or the file leaves `DRAFT`.
+   - **Profile completion (V114):** old cases add the Aadhaar number (Verhoeff, locked, 5 tries/day, a mismatch or duplicate only raises a REVIEW row, never a reject) and a structured communication address from a dashboard card, the profile page and the `/loan/address` step (house no. + PIN required; a failed save offers "Skip for now"); staff add both in Customer 360 → Addresses. The KFS prints the structured address.
    - **Fraud rules:** typed Aadhaar vs the masked Aadhaar from PAN/DigiLocker (`Aadhaar.matchesMasked`)
      and entered DOB vs DigiLocker DOB (1 Jan → year only) — a mismatch auto-rejects as
      `FRAUD_REJECTED` (365 days). A number another customer holds is accepted but flagged
@@ -406,7 +407,7 @@ Seam: `frontend/src/lib/api/live-journey.ts`. The borrower can only call borrowe
 | `ACCOUNTANT` | verify / reject repayments; resolve PayU review rows; transactions ledger |
 | `COLLECTION_HEAD` | assign cases, approve/reject settlements and field payments, Loans register, skip trace, mandates console |
 | `COLLECTION_EXECUTIVE` | only their own cases (`CASE_NOT_ASSIGNED` otherwise): interactions, payments, settlement proposals, manual debit |
-| `RECOVERY_HEAD` | **external recovery agency** (one agency) working the cases the **Collection Head sends to Recovery** (only loans **more than 7 days past due, DPD 8+** can be sent): assigns recovery cases, proposes settlements, **creates / invites / enables / disables its own Recovery Executives** (Staff → Recovery team; `StaffService`/`InviteService` allow that role only; the agency never sees invite tokens, and a Recovery Executive invite is refused — at issue and again at accept — for any address that already has a staff account, any letter case, so it can never rewrite an existing account). Never approves money. Dashboard = the Recovery dashboard |
+| `RECOVERY_HEAD` | **external recovery agency** (one agency) working the cases the **Collection Head sends to Recovery** (only loans **more than 6 days past due, DPD 7+** can be sent): assigns recovery cases, proposes settlements, **creates / invites / enables / disables its own Recovery Executives** (Staff → Recovery team; `StaffService`/`InviteService` allow that role only; the agency never sees invite tokens, and a Recovery Executive invite is refused — at issue and again at accept — for any address that already has a staff account, any letter case, so it can never rewrite an existing account). Never approves money. Dashboard = the Recovery dashboard |
 | `RECOVERY_EXECUTIVE` | the agency's field staff: only the recovery cases they hold as recovery officer |
 | `TELECALLER` | lead list + call logs + remarks; no lifecycle authority |
 | `DSA` | external agent: own leads only; 3.5% of net disbursed on the lead's first loan, payable once repaid |
@@ -481,8 +482,8 @@ sidebar and Cmd/Ctrl+K search):
 - *Collections:* Loans register, DPD buckets worklist (Upcoming, 1–7, 8–30, 31–60, 61–90, 90+),
   Mandates & debits, settlements, refunds owed (NACH overpayments). (The `settlements/dashboard`
   folder in the working tree is untracked and has no backend endpoint — not shipped.)
-- *Finance & reports:* transactions ledger, company expenses, **Reports** (43 reports in 10 groups,
-  CSV + branded PDF from one server table; groups live in both `ReportService` and
+- *Finance & reports:* transactions ledger, company expenses, **Reports** (45 reports in 10 groups,
+  CSV + typed Excel (`GET /api/reports/{key}/xlsx`, `ReportXlsxWriter`) + branded PDF from one server table; the Collection Head may run `enach-status` only (Excel on Mandates & debits); groups live in both `ReportService` and
   `lib/reports/categories.ts` — change together) + customer data export (field picker;
   `includeIdNumbers` returns full Aadhaar/PAN/UAN/account, logged).
 - *DSA:* my leads, my earnings.
@@ -577,7 +578,7 @@ capped at 27 days + 5 penalty days (₹1,000) → ₹13,700. Prepaid on 2026-06-
 
 ## 10. Data model & migrations
 
-Flyway migrations live in **`backend/navix-app/src/main/resources/db/migration/`** — **V1..V111**,
+Flyway migrations live in **`backend/navix-app/src/main/resources/db/migration/`** — **V1..V114**,
 contiguous, applied on boot. Each file's header comment explains *why*; the index is
 [`docs/MIGRATIONS.md`](docs/MIGRATIONS.md).
 

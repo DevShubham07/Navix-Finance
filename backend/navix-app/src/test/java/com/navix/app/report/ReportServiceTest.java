@@ -47,6 +47,38 @@ class ReportServiceTest {
     }
 
     @Test
+    void aCollectionHeadMayRunOnlyTheEnachReportAndNeverSeeTheCatalog() {
+        ActorContext.set(new CurrentActor("5", "x", "COLLECTION_HEAD"));
+        // Past the gate, "enach-status" reaches the (mocked) database; every other key is refused first.
+        ReportService withDb = new ReportService(mock(JdbcTemplate.class, inv -> {
+            throw new IllegalStateException("reached the database");
+        }), mock(LoanRepository.class), mock(RepaymentService.class));
+        assertThatThrownBy(() -> withDb.run("enach-status", null, null)).isInstanceOf(IllegalStateException.class);
+        for (String key : List.of("customers", "aa-status", "nach-refunds", "loan-book", "nope")) {
+            assertThatThrownBy(() -> service.run(key, null, null)).isInstanceOf(BusinessException.class)
+                    .hasMessageContaining("ADMIN");
+        }
+        assertThatThrownBy(service::catalog).isInstanceOf(BusinessException.class);
+        // DSA / agency / borrower get nothing, not even enach-status.
+        for (String role : List.of("DSA", "RECOVERY_HEAD", "RECOVERY_EXECUTIVE", "COLLECTION_EXECUTIVE", "BORROWER")) {
+            ActorContext.set(new CurrentActor("5", "x", role));
+            assertThatThrownBy(() -> service.run("enach-status", null, null)).isInstanceOf(BusinessException.class);
+        }
+        // A Collection Head claiming ADMIN as the working role is still a Collection Head.
+        ActorContext.set(new CurrentActor("5", "x", "COLLECTION_HEAD", "ADMIN"));
+        assertThatThrownBy(() -> service.run("customers", null, null)).isInstanceOf(BusinessException.class);
+    }
+
+    @Test
+    void theAaAndEnachReportsAreCatalogued() {
+        assertThat(ReportService.CATALOG.stream().filter(d -> d.key().equals("aa-status")).findFirst().orElseThrow()
+                .category()).isEqualTo(ReportService.CREDIT);
+        assertThat(ReportService.CATALOG.stream().filter(d -> d.key().equals("enach-status")).findFirst().orElseThrow()
+                .category()).isEqualTo(ReportService.COLLECTIONS);
+        assertThat(ReportService.CATALOG).hasSize(45);
+    }
+
+    @Test
     void catalogKeysAreUniqueAndUnknownKeysAreRefused() {
         ActorContext.set(new CurrentActor("1", "x", "ADMIN"));
         List<ReportDef> defs = service.catalog();

@@ -6,7 +6,7 @@ import type { StaffRole } from "@/lib/auth/rbac";
  *
  *  - **Collection** — every case, until the Collection Head sends it to Recovery.
  *  - **Recovery** — a case the Collection Head (or Admin) has **sent to Recovery**. Only a loan **more than
- *    7 days past due (DPD 8+)** may be sent. The external recovery agency (Recovery Head / Executive) then
+ *    6 days past due (DPD 7+)** may be sent. The external recovery agency (Recovery Head / Executive) then
  *    works it — and the collections team keeps working it too.
  *
  * Nothing moves to Recovery by itself. The Collection Head (or Admin) can recall a case. Money on a Recovery
@@ -16,11 +16,11 @@ import type { StaffRole } from "@/lib/auth/rbac";
 export type CollectionStage = "COLLECTION" | "RECOVERY";
 
 /** First day past due on which a case may be SENT to Recovery. Keep equal to `CollectionStage.RECOVERY_START_DPD`. */
-export const RECOVERY_START_DPD = 8;
+export const RECOVERY_START_DPD = 7;
 
 /** One-line rule for UI copy. */
 export const RECOVERY_RULE =
-  "The Collection Head sends a case to Recovery once the loan is more than 7 days past due (DPD 8+); Collections keeps working it.";
+  "The Collection Head sends a case to Recovery once the loan is more than 6 days past due (DPD 7+); Collections keeps working it.";
 
 /** Whether a loan this many days past due may be sent to Recovery. */
 export function eligibleForRecovery(dpd: number | null | undefined): boolean {

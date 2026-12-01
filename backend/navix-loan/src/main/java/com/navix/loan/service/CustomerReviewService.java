@@ -657,7 +657,7 @@ public class CustomerReviewService {
      * a number that no longer collides (the borrower corrected a typo while the number was still
      * editable) deletes the row again. The response to the borrower is identical either way.
      */
-    private void flagAadhaarDuplicate(Long appId, List<Long> otherCustomerIds) {
+    void flagAadhaarDuplicate(Long appId, List<Long> otherCustomerIds) {
         Optional<ApplicationVerification> existing =
                 verificationRepository.findByApplicationIdAndCheckType(appId, ApplicationVerificationService.AADHAAR_DUPLICATE);
         if (otherCustomerIds == null || otherCustomerIds.isEmpty()) {

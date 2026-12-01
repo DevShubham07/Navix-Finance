@@ -27,7 +27,7 @@ import { IconSquare, chartBox } from "../ui-bits";
 import { useDashQuery } from "../use-dash-query";
 
 /**
- * The Recovery dashboard — the cases the Collection Head has SENT to Recovery (only loans more than 7 days
+ * The Recovery dashboard — the cases the Collection Head has SENT to Recovery (only loans more than 6 days
  * past due can be sent). The Admin overview's "Recovery" tab, and the whole Dashboard for the Recovery Head /
  * Recovery Executive views.
  *
@@ -167,7 +167,7 @@ export function RecoveryTab({ params }: DashTabProps) {
 
   if (q.error && !d) {
     return (
-      <ChartCard title="Recovery" error={q.error} onRetry={() => void q.refetch()}>
+      <ChartCard title="Hard Recovery" error={q.error} onRetry={() => void q.refetch()}>
         {null}
       </ChartCard>
     );
@@ -211,7 +211,7 @@ function RuleBanner({ start, scope, asOf }: { start: number; scope?: string; asO
   return (
     <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-line bg-grey-50 px-3 py-2 text-xs text-ink">
       <span>
-        <strong className="text-error-700">Recovery</strong> = cases the Collection Head has sent to Recovery (only
+        <strong className="text-error-700">Hard Recovery</strong> = cases the Collection Head has sent to Recovery (only
         loans more than {start - 1} days past due can be sent). Collections keeps working them; Admin decides their money.
       </span>
       {scope && <span className="text-muted">Showing: {scope}</span>}
@@ -317,7 +317,7 @@ function RecoveredCard({ d, loading }: { d?: DashRecovery; loading: boolean }) {
     <ChartCard
       title="Recovered per day"
       subtitle={`Total ${paiseToINR(total)} in the period`}
-      info="Verified payments per day on loans that were already 8+ days past due when they paid."
+      info="Verified payments per day on loans that were already 7+ days past due when they paid."
       accent={RECOVERED}
       loading={loading}
       empty={!loading && total === 0}

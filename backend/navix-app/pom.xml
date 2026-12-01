@@ -17,6 +17,12 @@
     <description>Bootable Spring Boot application aggregating all DhanBoost modules</description>
 
     <dependencies>
+        <!-- Writer half of fastexcel (navix-loan has the reader, same version): the reports' Excel download. -->
+        <dependency>
+            <groupId>org.dhatim</groupId>
+            <artifactId>fastexcel</artifactId>
+            <version>0.18.4</version>
+        </dependency>
         <!-- DhanBoost business modules (all 9) -->
         <dependency>
             <groupId>com.navix</groupId>

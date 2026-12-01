@@ -49,7 +49,7 @@ export const ADMIN_TABS: { id: AdminTabId; label: string }[] = [
   { id: "sales-report", label: "Sales Ops Report" },
   { id: "allocation", label: "Collection Allocation" },
   // The cases the Collection Head sent to Recovery — its own tab so the collections figures above stay as they were.
-  { id: "recovery", label: "Recovery" },
+  { id: "recovery", label: "Hard Recovery" },
 ];
 
 export const ADMIN_TAB_REGISTRY: Record<AdminTabId, React.ComponentType<DashTabProps>> = {

@@ -36,6 +36,7 @@ import { ReferralCard } from "@/components/borrower/referral-card";
 import { LoanDetailsDialog } from "@/components/borrower/loan-details-dialog";
 import { PaymentHelp } from "@/components/borrower/payment-help";
 import { LoanLetters } from "@/components/borrower/loan-letters";
+import { ProfileCompletionCard } from "@/components/borrower/profile-completion-card";
 import { preferredApprovedAmountPaise } from "@/lib/borrower-flow";
 
 export default function DashboardPage() {
@@ -127,6 +128,9 @@ export default function DashboardPage() {
         </div>
         <StatusChip status={stage} />
       </div>
+
+      {/* Old cases only (no Aadhaar number / structured address yet); hides itself when complete or on any error. */}
+      <ProfileCompletionCard />
 
       <div className="grid gap-6 lg:grid-cols-[1fr_minmax(0,340px)]">
         <div>

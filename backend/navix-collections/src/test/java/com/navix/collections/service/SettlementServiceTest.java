@@ -386,4 +386,27 @@ class SettlementServiceTest {
         assertThatThrownBy(() -> service.propose(caseId, 1L)).isInstanceOf(BusinessException.class);
         verify(settlementRepository, never()).save(any());
     }
+
+    @Test
+    void proposeApproveAndRejectAreOnTheCaseTrail() {
+        CollectionCase c = caseWithLoan();
+        when(caseRepository.findById(caseId)).thenReturn(Optional.of(c));
+        when(settlementRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+
+        ActorContext.set(OFFICER);
+        service.propose(caseId, 500_000L);
+        verify(collectionsService).recordCaseEvent(org.mockito.ArgumentMatchers.eq(c),
+                org.mockito.ArgumentMatchers.eq("SETTLEMENT_PROPOSED"), any(), any(), any());
+
+        ActorContext.set(HEAD);
+        when(settlementRepository.findById(settlementId)).thenReturn(Optional.of(proposedByOfficer()));
+        service.approve(settlementId);
+        verify(collectionsService).recordCaseEvent(org.mockito.ArgumentMatchers.eq(c),
+                org.mockito.ArgumentMatchers.eq("SETTLEMENT_APPROVED"), any(), any(), any());
+
+        when(settlementRepository.findById(settlementId)).thenReturn(Optional.of(proposedByOfficer()));
+        service.reject(settlementId);
+        verify(collectionsService).recordCaseEvent(org.mockito.ArgumentMatchers.eq(c),
+                org.mockito.ArgumentMatchers.eq("SETTLEMENT_REJECTED"), any(), any(), any());
+    }
 }

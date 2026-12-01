@@ -8,12 +8,14 @@ import { Field, FieldGrid } from "@/components/ui/field-grid";
 import { Section } from "@/components/staff/detail-parts";
 import { providerLine } from "@/components/staff/verification-checks";
 import type { TabCtx } from "@/components/staff/customer-360/types";
+import { CommAddressSection } from "@/components/staff/customer-360/comm-address-section";
 import { skipTraceApi, staffApi } from "@/lib/api/applications";
 import { formatDate, formatDateTime } from "@/lib/utils";
 
 const s = (v: unknown): string | null => (v == null || v === "" ? null : String(v));
 
-export function AddressesTab({ detail, customerId, applicationId }: TabCtx) {
+export function AddressesTab(ctx: TabCtx) {
+  const { detail, customerId, applicationId } = ctx;
   const verQ = useQuery({
     queryKey: ["verifications", applicationId],
     queryFn: () => staffApi.verifications(applicationId as number),
@@ -37,6 +39,8 @@ export function AddressesTab({ detail, customerId, applicationId }: TabCtx) {
 
   return (
     <div className="grid gap-3 md:grid-cols-2">
+      <CommAddressSection {...ctx} />
+
       <Section title="Declared" icon={Home}>
         <FieldGrid cols={2}>
           <Field label="Address" className="col-span-2">{detail.profile?.address}</Field>

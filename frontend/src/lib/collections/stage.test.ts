@@ -12,11 +12,11 @@ import {
 } from "./stage";
 
 describe("Collection → Recovery handover", () => {
-  it("a loan may be SENT to Recovery once it is more than 7 days past due — never automatically", () => {
-    expect(RECOVERY_START_DPD).toBe(8);
+  it("a loan may be SENT to Recovery once it is more than 6 days past due (DPD 7+) — never automatically", () => {
+    expect(RECOVERY_START_DPD).toBe(7);
     expect(eligibleForRecovery(0)).toBe(false);
-    expect(eligibleForRecovery(7)).toBe(false);
-    expect(eligibleForRecovery(8)).toBe(true);
+    expect(eligibleForRecovery(6)).toBe(false);
+    expect(eligibleForRecovery(7)).toBe(true);
     expect(eligibleForRecovery(null)).toBe(false);
   });
 

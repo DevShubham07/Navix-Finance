@@ -5,7 +5,7 @@ import { proxyToBackend, joinPath, unauthorized, forbidden } from "@/lib/api/bff
 /**
  * Admin reports proxy. Catch-all GET ->
  *   `${backendBaseUrl}/api/reports/${path}${search}`
- * injecting STAFF identity from the `navix_staff` cookie. 401 if no session; the backend allows ADMIN only.
+ * injecting STAFF identity from the `navix_staff` cookie. 401 if no session; the backend allows ADMIN (and COLLECTION_HEAD for `enach-status` only).
  * POST is allowed only for the customer-data export (`customer-export/match` and `customer-export/rows`);
  * every other report is read-only.
  */

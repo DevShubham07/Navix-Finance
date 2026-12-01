@@ -315,6 +315,9 @@ public class NotificationTemplates {
                         + "for choosing DhanBoost.\n\n— DhanBoost");
 
         // ---------------- COLLECTIONS ----------------
+        inApp(NotificationType.COMPLAINT_RAISED, "New complaint {ticketNo}",
+                "A {category} complaint ({ticketNo}) was logged — review and assign it.");
+
         inApp(NotificationType.COLLECTION_CASE_OPENED, "New collections case",
                 "A collections case was opened on loan #{loanId}.");
 

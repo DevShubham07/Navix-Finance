@@ -128,6 +128,7 @@ public class CollectionPaymentService {
         }
 
         CollectionPayment saved = paymentRepository.save(p);
+        trail(com.navix.collections.entity.CollectionStageEvent.PAYMENT_RAISED, saved, null);
         eventPublisher.publishEvent(new CollectionPaymentRaisedEvent(
                 saved.getId(), caseId, saved.getLoanId(), customerIdOf(saved.getLoanId()),
                 amountPaise, kind.name(),
@@ -168,6 +169,7 @@ public class CollectionPaymentService {
         }
         p.setStatus(CollectionPaymentStatus.PENDING_ACCOUNTANT);
         CollectionPayment saved = paymentRepository.save(p);
+        trail(com.navix.collections.entity.CollectionStageEvent.PAYMENT_APPROVED, saved, "Collection Head approved");
         eventPublisher.publishEvent(new CollectionPaymentRaisedEvent(
                 saved.getId(), saved.getCollectionCaseId(), saved.getLoanId(),
                 customerIdOf(saved.getLoanId()), saved.getAmountPaise(), saved.getKind().name(),
@@ -205,6 +207,7 @@ public class CollectionPaymentService {
         p.setRemarks(remarks.trim());
         p.setStatus(CollectionPaymentStatus.REJECTED);
         CollectionPayment saved = paymentRepository.save(p);
+        trail(com.navix.collections.entity.CollectionStageEvent.PAYMENT_REJECTED, saved, "Collection Head rejected: " + saved.getRemarks());
         eventPublisher.publishEvent(new CollectionPaymentDecidedEvent(
                 saved.getId(), saved.getCollectionCaseId(), saved.getLoanId(),
                 customerIdOf(saved.getLoanId()), saved.getAmountPaise(), false,
@@ -248,11 +251,20 @@ public class CollectionPaymentService {
             p.setStatus(CollectionPaymentStatus.REJECTED);
         }
         CollectionPayment saved = paymentRepository.save(p);
+        trail(accept ? com.navix.collections.entity.CollectionStageEvent.PAYMENT_APPROVED : com.navix.collections.entity.CollectionStageEvent.PAYMENT_REJECTED, saved,
+                accept ? "Accountant validated and credited the loan" : "Accountant rejected: " + saved.getRemarks());
         eventPublisher.publishEvent(new CollectionPaymentDecidedEvent(
                 saved.getId(), saved.getCollectionCaseId(), saved.getLoanId(),
                 customerIdOf(saved.getLoanId()), saved.getAmountPaise(), accept,
                 saved.getRemarks(), saved.getRaisedBy(), Instant.now()));
         return toView(saved);
+    }
+
+    /** Case-trail row (V112) for a payment action, written in the action's own transaction. */
+    private void trail(String action, CollectionPayment p, String note) {
+        String what = String.format("%s Rs.%d.%02d", p.getKind(), p.getAmountPaise() / 100, p.getAmountPaise() % 100);
+        caseRepository.findById(p.getCollectionCaseId()).ifPresent(c -> collectionsService.recordCaseEvent(
+                c, action, note == null ? what : what + " - " + note, null, null));
     }
 
     // ---- reads --------------------------------------------------------------------------

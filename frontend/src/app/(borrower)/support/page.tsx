@@ -1,6 +1,7 @@
 import { Mail, Phone, ShieldAlert, ChevronDown } from "lucide-react";
 import { BRAND } from "@/lib/brand";
 import { PaymentSafetyTicker } from "@/components/site/payment-safety-ticker";
+import { ComplaintsSection } from "@/components/borrower/complaints-section";
 import {
   COMMUNICATION_CONSENT_TEXT,
   COMMUNICATION_PRIVACY_TEXT,
@@ -116,6 +117,8 @@ export default function SupportPage() {
           </a>
         </div>
       </div>
+
+      <ComplaintsSection />
 
       <section id="faq" className="mt-10 scroll-mt-24">
         <h2 className="mb-3 font-serif text-xl font-semibold text-navy">Help &amp; FAQ</h2>

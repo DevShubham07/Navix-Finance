@@ -29,7 +29,8 @@ export async function proxyToBackend(
   // a UI error can quote a ref that greps straight to the backend access + business-rejection lines.
   const requestId = newRequestId(req);
   const headers: Record<string, string> = {
-    Accept: "application/json",
+    // The one binary path (a report's .xlsx) asks for anything; every other call is JSON.
+    Accept: backendPath.endsWith("/xlsx") ? "*/*" : "application/json",
     Authorization: `Bearer ${token}`,
     "X-Request-Id": requestId,
     ...target.headers,
@@ -67,6 +68,20 @@ export async function proxyToBackend(
       // Stamp the BFF-generated id even when the backend was never reached.
       { status: 502, headers: { "X-Request-Id": requestId } },
     );
+  }
+
+  // A spreadsheet is bytes, not text: stream it through untouched with its attachment headers.
+  const type = backendRes.headers.get("Content-Type") ?? "";
+  if (backendRes.ok && type.includes("spreadsheetml")) {
+    return new NextResponse(await backendRes.arrayBuffer(), {
+      status: backendRes.status,
+      headers: {
+        "Content-Type": type,
+        "Content-Disposition": backendRes.headers.get("Content-Disposition") ?? "attachment",
+        "Cache-Control": "no-store",
+        "X-Request-Id": backendRes.headers.get("X-Request-Id") ?? requestId,
+      },
+    });
   }
 
   const text = await backendRes.text();

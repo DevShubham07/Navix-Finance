@@ -26,6 +26,9 @@ public interface ApplicationEventRepository extends JpaRepository<ApplicationEve
      */
     List<ApplicationEvent> findByApplicationIdAndActionOrderByAtDesc(Long applicationId, String action);
 
+    /** How many events of one action the given applications logged since {@code after} — the profile-completion attempt throttle. */
+    long countByApplicationIdInAndActionAndAtAfter(Collection<Long> applicationIds, String action, Instant after);
+
     /** Batched "latest activity" lookup for a set of applications (telecalling staleness), newest
      *  event first per row so the first hit per {@code applicationId} in iteration order is the latest. */
     List<ApplicationEvent> findByApplicationIdInOrderByAtDesc(List<Long> applicationIds);
@@ -104,4 +107,11 @@ public interface ApplicationEventRepository extends JpaRepository<ApplicationEve
         Long getApplicationId();
         Instant getAt();
     }
+
+    /**
+     * Serialises the borrower profile-completion attempt counter for one customer until the (REQUIRES_NEW)
+     * counting transaction commits, so parallel requests can't all read "under the cap".
+     */
+    @org.springframework.data.jpa.repository.Query(value = "select pg_advisory_xact_lock(?1, hashtext(?2))", nativeQuery = true)
+    void lockAttempts(int keySpace, String key);
 }

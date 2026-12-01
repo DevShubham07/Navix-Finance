@@ -27,6 +27,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Predicate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -134,6 +135,8 @@ public class ReportService {
                     "Settlement offers with the amount agreed, status, who proposed and who approved or rejected.", "Proposed date"),
             new ReportDef("nach-refunds", COLLECTIONS, "Auto-debit refunds owed (NACH overpayments)",
                     "NACH auto-debits that landed after the loan was already paid, so the money must be returned.", "Debit date"),
+            new ReportDef("enach-status", COLLECTIONS, "eNACH status by loan",
+                    "One row per loan with an eNACH mandate: registration, last debit, amount debited, failure reason, final status.", "Mandate created date"),
 
             new ReportDef("overdue", RISK, "Overdue loans by days past due",
                     "Loans past their due date today, by days-past-due band and assigned collection officer.", null),
@@ -156,6 +159,8 @@ public class ReportService {
                     "Per credit officer: files sanctioned, rejected and parked, approval rate and amount sanctioned.", "Decision date"),
             new ReportDef("rejections", CREDIT, "Rejected applications and reasons",
                     "Every rejection with its reason, whether manual or automatic, and how long the customer is blocked.", "Rejection date"),
+            new ReportDef("aa-status", CREDIT, "Account Aggregator (bank data) status",
+                    "Latest Account Aggregator attempt per application: status, rejection reason, attempts and last update.", "Last update date"),
 
             new ReportDef("staff", STAFF, "Staff directory",
                     "Every staff account with role, status, department, designation and contact.", null),
@@ -202,7 +207,7 @@ public class ReportService {
 
     /** Generate one report. {@code from}/{@code to} are an inclusive IST period; both null = all time. */
     public Report run(String key, LocalDate from, LocalDate to) {
-        requireAdmin();
+        requireAdminOrHeadFor(key);
         ReportDef def = CATALOG.stream().filter(d -> d.key().equals(key)).findFirst()
                 .orElseThrow(() -> new BusinessException("REPORT_NOT_FOUND", "No report named " + key));
         Period p = def.dateBasis() == null ? Period.ALL : Period.of(from, to);
@@ -237,6 +242,8 @@ public class ReportService {
             case "overdue" -> loanPositions(p, r -> r.open && r.dpd > 0 && r.outstanding > 0, true);
             case "closed-loans" -> closedLoans(p);
             case "nach-refunds" -> nachRefunds(p);
+            case "enach-status" -> enachStatus(p);
+            case "aa-status" -> aaStatus(p);
             case "applications" -> applications(p);
             case "application-funnel" -> funnel(p);
             case "rejections" -> rejections(p);
@@ -795,6 +802,131 @@ public class ReportService {
     }
 
     // ---- applications -------------------------------------------------------------------------
+
+    private static final Map<String, String> MANDATE_LABEL = Map.of("ACTIVE", "Active",
+            "PENDING_AUTHORIZATION", "Pending authorisation", "AUTHORIZATION_FAILED", "Failed",
+            "EXPIRED", "Expired", "BANK_UNSUPPORTED", "Bank unsupported");
+    private static final Map<String, String> DEBIT_LABEL = Map.of("SUCCEEDED", "Succeeded", "FAILED", "Failed",
+            "FAILED_TECHNICAL", "Failed (technical)", "SCHEDULED", "Scheduled", "IN_PROGRESS", "In progress",
+            "CANCELLED", "Cancelled", "SKIPPED", "Skipped");
+
+    /** One row per loan with a mandate: the customer's mandate for it (this loan's file first, else newest). */
+    private Table enachStatus(Period p) {
+        List<Column> cols = List.of(Column.id("loanId", "Loan ID"), Column.id("customerId", "Customer ID"),
+                Column.text("name", "Customer"), Column.text("mobile", "Mobile"),
+                Column.text("registration", "eNACH registration status"), Column.text("umrn", "UMRN"),
+                Column.text("lastStatus", "Last transaction status"), Column.text("debitStatus", "Debit status"),
+                Column.money("debited", "Amount debited (Rs.)"), Column.text("failure", "Failure reason"),
+                Column.dateTime("lastAt", "Last transaction at"), Column.number("failedAttempts", "Failed attempts"),
+                Column.text("finalStatus", "Final status"));
+        String sql = "with " + PROF_CTE + """
+                select l.id, l.customer_id, pr.full_name, pr.mobile, m.status, m.cancelled_at, m.umrn, m.reject_reason,
+                       m.reject_code, coalesce(m.updated_at, m.created_at),
+                       ld.status, ld.failure_reason, ld.failure_code, coalesce(ld.updated_at, ld.created_at),
+                       coalesce(da.ok, 0), coalesce(da.paid, 0), coalesce(da.failed, 0), coalesce(da.inflight, 0)
+                from loan l
+                join lateral (
+                    select mm.* from mandate mm where mm.customer_id = l.customer_id
+                    order by coalesce(mm.loan_application_id in
+                                (select la.id from loan_application la where la.loan_id = l.id), false) desc, mm.id desc
+                    fetch first 1 row only) m on true
+                left join prof pr on pr.customer_id = l.customer_id
+                left join lateral (
+                    select count(*) filter (where d.status = 'SUCCEEDED') ok,
+                           coalesce(sum(d.amount_paise) filter (where d.status = 'SUCCEEDED'), 0) paid,
+                           count(*) filter (where d.status in ('FAILED', 'FAILED_TECHNICAL')) failed,
+                           count(*) filter (where d.status in ('SCHEDULED', 'IN_PROGRESS')) inflight
+                    from mandate_debit d where d.loan_id = l.id) da on true
+                left join lateral (
+                    select d.status, d.failure_reason, d.failure_code, d.created_at, d.updated_at
+                    from mandate_debit d where d.loan_id = l.id order by d.id desc fetch first 1 row only) ld on true
+                where %s
+                order by l.id desc
+                """.formatted(p.on(ist("m.created_at")));
+        List<List<Object>> rows = new ArrayList<>();
+        long[] counts = new long[3];
+        for (List<Object> r : query(sql, p.params())) {
+            boolean cancelled = r.get(5) != null;
+            String reg = (String) r.get(4);
+            long ok = ((Number) r.get(14)).longValue();
+            long failed = ((Number) r.get(16)).longValue();
+            long inflight = ((Number) r.get(17)).longValue();
+            String last = (String) r.get(10);
+            String fin = ok > 0 ? "Successful"
+                    : cancelled || Set.of("AUTHORIZATION_FAILED", "EXPIRED", "BANK_UNSUPPORTED").contains(reg)
+                            || (failed > 0 && inflight == 0) ? "Failed" : "Pending";
+            counts[fin.equals("Successful") ? 0 : fin.equals("Pending") ? 1 : 2]++;
+            String why = last != null && last.startsWith("FAILED")
+                    ? firstNonBlank((String) r.get(11), (String) r.get(12))
+                    : firstNonBlank((String) r.get(7), (String) r.get(8));
+            rows.add(row(r.get(0), r.get(1), r.get(2), r.get(3),
+                    cancelled ? "Cancelled" : MANDATE_LABEL.getOrDefault(reg, reg), r.get(6),
+                    last == null ? "No debit yet" : DEBIT_LABEL.getOrDefault(last, last),
+                    ok > 0 ? "Debited" : "Not debited", paise(r.get(15)), why,
+                    r.get(13) != null ? r.get(13) : r.get(9), failed, fin));
+        }
+        return new Table(cols, rows, List.of(new Fact("Successful", counts[0], ColumnType.NUMBER),
+                new Fact("Pending", counts[1], ColumnType.NUMBER), new Fact("Failed", counts[2], ColumnType.NUMBER),
+                new Fact("Amount debited", sum(rows, 8), ColumnType.MONEY)),
+                List.of("Final status: Successful = at least one debit succeeded. Failed = registration failed, expired, "
+                        + "unsupported or cancelled, or every debit failed with none in flight. Otherwise Pending.",
+                        "Uses the customer's mandate for the loan (the one on this loan's file, else the newest)."), false);
+    }
+
+    private static Object paise(Object v) {
+        return v instanceof Number n && n.longValue() > 0 ? n : null;
+    }
+
+    private static String firstNonBlank(String a, String b) {
+        return a != null && !a.isBlank() ? a : b != null && !b.isBlank() ? b : null;
+    }
+
+    /** One row per application with a BANK_AA check — only the latest attempt survives in that one row. */
+    private Table aaStatus(Period p) {
+        List<Column> cols = List.of(Column.id("applicationId", "Application ID"), Column.id("customerId", "Customer ID"),
+                Column.text("name", "Customer"), Column.text("mobile", "Mobile"), Column.text("phase", "Phase"),
+                Column.text("provider", "Provider"), Column.text("status", "Status"),
+                Column.text("reason", "Rejection reason"), Column.number("attempts", "Attempts"),
+                Column.dateTime("updatedAt", "Last update"));
+        String sql = "with " + PROF_CTE + """
+                select a.id, a.customer_id, pr.full_name, pr.mobile, v.derived ->> 'phase', v.provider, v.status,
+                       v.message, v.derived ->> 'lastCode', v.derived ->> 'attempts', coalesce(v.updated_at, v.created_at)
+                from application_verification v
+                join loan_application a on a.id = v.application_id
+                left join prof pr on pr.customer_id = a.customer_id
+                where v.check_type = 'BANK_AA' and %s
+                order by coalesce(v.updated_at, v.created_at) desc
+                """.formatted(p.on(ist("coalesce(v.updated_at, v.created_at)")));
+        Map<String, String> label = Map.of("PASS", "Successful", "PENDING", "Pending", "FAIL", "Rejected",
+                "REVIEW", "Statement uploaded");
+        Map<String, Long> counts = new LinkedHashMap<>();
+        List<List<Object>> rows = new ArrayList<>();
+        for (List<Object> r : query(sql, p.params())) {
+            String raw = (String) r.get(6);
+            String status = label.getOrDefault(raw, raw);
+            counts.merge(status, 1L, Long::sum);
+            String reason = null;
+            if ("FAIL".equals(raw)) {
+                String code = (String) r.get(8);
+                reason = firstNonBlank((String) r.get(7), code);
+                if (code != null && reason != null && !reason.contains(code)) reason += " (" + code + ")";
+            }
+            Long attempts = null;
+            try {
+                attempts = r.get(9) == null ? null : Long.parseLong((String) r.get(9));
+            } catch (NumberFormatException ignored) {
+                // a malformed counter in the JSON is shown blank
+            }
+            rows.add(row(r.get(0), r.get(1), r.get(2), r.get(3), r.get(4), r.get(5), status, reason, attempts, r.get(10)));
+        }
+        List<Fact> facts = new ArrayList<>();
+        facts.add(new Fact("Applications", (long) rows.size(), ColumnType.NUMBER));
+        for (String s : List.of("Successful", "Pending", "Rejected", "Statement uploaded")) {
+            facts.add(new Fact(s, counts.getOrDefault(s, 0L), ColumnType.NUMBER));
+        }
+        return new Table(cols, rows, facts, List.of("Only the latest attempt per application is kept; earlier attempts "
+                + "are overwritten. Applications that never started Account Aggregator are not listed."));
+    }
 
     private Table applications(Period p) {
         List<Column> cols = List.of(Column.id("applicationId", "Application ID"), Column.id("customerId", "Customer ID"),
@@ -1653,6 +1785,17 @@ public class ReportService {
         }
         totals.forEach((label, v) -> out.add(new Fact(label + " (total)", v, ColumnType.MONEY)));
         return new Table(cols, rows, out, notes);
+    }
+
+    /** Keys a COLLECTION_HEAD may run (the eNACH Excel on the mandates console); every other key is ADMIN only. */
+    private static final Set<String> COLLECTION_HEAD_KEYS = Set.of("enach-status");
+
+    private static void requireAdminOrHeadFor(String key) {
+        CurrentActor actor = ActorContext.get();
+        if (actor != null && "COLLECTION_HEAD".equals(actor.role()) && COLLECTION_HEAD_KEYS.contains(key)) {
+            return;
+        }
+        requireAdmin();
     }
 
     private static void requireAdmin() {

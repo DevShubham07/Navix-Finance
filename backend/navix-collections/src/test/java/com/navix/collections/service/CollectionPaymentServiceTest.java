@@ -489,4 +489,26 @@ class CollectionPaymentServiceTest {
 
         assertThat(service.listAll()).extracting(CollectionPaymentView::id).containsExactly(mine.getId());
     }
+
+    @Test
+    void raisingApprovingAndRejectingPaymentsAreAllOnTheCaseTrail() {
+        CollectionCase c = openCase();
+        when(caseRepository.findById(caseId)).thenReturn(Optional.of(c));
+        when(paymentRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+        ActorContext.set(OFFICER);
+        service.raise(caseId, CollectionPaymentKind.PART_PAYMENT, 250_000L, LocalDate.now(), "UTR-1", "s.png", null);
+        verify(collectionsService).recordCaseEvent(eq(c), eq("PAYMENT_RAISED"), any(), any(), any());
+
+        ActorContext.set(ACCOUNTANT);
+        CollectionPayment p = pending(CollectionPaymentStatus.PENDING_ACCOUNTANT);
+        when(paymentRepository.findById(paymentId)).thenReturn(Optional.of(p));
+        when(loanDirectory.creditCollectionPayment(eq(2L), eq(250_000L), any(), any(), any())).thenReturn(77L);
+        service.validate(paymentId, true, "ok");
+        verify(collectionsService).recordCaseEvent(eq(c), eq("PAYMENT_APPROVED"), any(), any(), any());
+
+        CollectionPayment p2 = pending(CollectionPaymentStatus.PENDING_ACCOUNTANT);
+        when(paymentRepository.findById(paymentId)).thenReturn(Optional.of(p2));
+        service.validate(paymentId, false, "no match");
+        verify(collectionsService).recordCaseEvent(eq(c), eq("PAYMENT_REJECTED"), any(), any(), any());
+    }
 }

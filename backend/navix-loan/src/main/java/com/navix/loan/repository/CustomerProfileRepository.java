@@ -76,6 +76,11 @@ public interface CustomerProfileRepository extends JpaRepository<CustomerProfile
             + "and e.toStatus = com.navix.loan.domain.ApplicationStatus.KYC_PENDING) "
             + "and not exists (select r.id from ApplicationRejection r where r.applicationId = a.id "
             + "and r.reasonCode = 'FRAUD_REJECTED') "
+            // A number a borrower typed in later via profile completion was never KYC-verified on that
+            // file: it must not get the number's real owner auto-rejected (staff still see the
+            // AADHAAR_DUPLICATE review flag).
+            + "and not exists (select c.id from ApplicationEvent c where c.applicationId = a.id "
+            + "and c.action = 'AADHAAR_CAPTURED' and c.actorRole = 'BORROWER') "
             + "order by a.id desc")
     java.util.List<Long> findSubmittedApplicationIdsByAadhaarForOtherCustomers(
             @Param("aadhaar") String aadhaar, @Param("customerId") Long customerId);

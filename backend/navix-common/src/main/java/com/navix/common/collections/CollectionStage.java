@@ -16,7 +16,7 @@ import java.util.Set;
  * </ul>
  *
  * <p>The stage is STORED on the case, never inferred from DPD: nothing moves to Recovery by itself.
- * Days past due only sets the floor for sending — a loan more than 7 days past due
+ * Days past due only sets the floor for sending — a loan more than 6 days past due
  * ({@value #RECOVERY_START_DPD}+). The Collection Head (or ADMIN) may recall a case to Collections.
  *
  * <p>Who may act: ADMIN and the collections team on either stage; the recovery agency on Recovery
@@ -27,8 +27,8 @@ public enum CollectionStage {
     COLLECTION,
     RECOVERY;
 
-    /** First day past due on which a case may be SENT to Recovery: a loan more than 7 days past due. */
-    public static final int RECOVERY_START_DPD = 8;
+    /** First day past due on which a case may be SENT to Recovery: a loan more than 6 days past due. */
+    public static final int RECOVERY_START_DPD = 7;
 
     public static final String COLLECTION_HEAD = "COLLECTION_HEAD";
     public static final String COLLECTION_EXECUTIVE = "COLLECTION_EXECUTIVE";
@@ -59,7 +59,7 @@ public enum CollectionStage {
         return sentToRecovery ? RECOVERY : COLLECTION;
     }
 
-    /** Whether a loan this many days past due may be sent to Recovery (more than 7 days past due). */
+    /** Whether a loan this many days past due may be sent to Recovery (more than 6 days past due). */
     public static boolean eligibleForRecovery(int dpd) {
         return dpd >= RECOVERY_START_DPD;
     }
