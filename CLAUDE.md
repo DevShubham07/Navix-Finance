@@ -134,7 +134,7 @@ backend/                       Spring Boot, Maven multi-module (com.navix)
   navix-onboarding/, navix-kyc/ legacy; their routes are denyAll in SecurityConfig — do not build on them
   navix-app/                   ★ the only bootable module: auth, SecurityConfig, JwtAuthFilter, schedulers,
                                dashboard, reports, search, skip trace, BSA, provider workbench, Flyway
-    src/main/resources/db/migration/   V1..V114 (the real schema)
+    src/main/resources/db/migration/   V1..V115 (the real schema)
   (navix-disbursement/ is a dead directory — only a stale target/, not in the pom)
 frontend/src/
   app/(marketing)/             public site — raw-HTML pages from _content/*.ts + marketing-scripts.tsx
@@ -244,7 +244,7 @@ bulk action, or the Customer 360 Collections tab). Only a LIVE loan **more than 
 `LOAN_NOT_LIVE`, `ALREADY_IN_RECOVERY`). The Collection Head/ADMIN can **recall** a case with a reason
 (`POST /api/collections/cases/{id}/recall`; the agency loses reach at once). Every send/recall — and, since V112, every assign, interaction, payment, settlement and debit action — is appended
 to `collection_stage_event` (`GET …/cases/{id}/stage-history`). **Pay link** (`POST …/cases/{id}/pay-link`, `PayLinkService`) re-sends the existing `PAYMENT_OVERDUE`/`PAYMENT_DUE_SOON` reminder (no new DLT template), 08:00–19:00 IST only, once per case per IST day. **Complaints** (V113, `ComplaintService`): borrower `POST/GET /api/applications/complaints`, staff `/api/collections/complaints`; a `HARASSMENT_CONDUCT` complaint can't be resolved by the staffer it names; `COMPLAINT_RAISED` is IN_APP to Admin + Collection Heads. V111 kept in Recovery only the cases the
-agency already held (a recovery officer set); the rest went back to Collections. One `collection_case`, two
+agency already held (a recovery officer set); the rest went back to Collections. V115 then recalled those live carry-overs too (newest send by `SYSTEM`; a `RECALLED` trail row each), so the agency holds only cases a person sent. One `collection_case`, two
 officer slots: `assigned_officer_id` = collection officer, `recovery_officer_id` = recovery officer (null =
 the Recovery Head's "Unallocated"; cleared on send and on recall). **Collections keeps working a case after
 sending it** — Collection Head/Executive act on both stages through their own slot (each Head assigns its own
@@ -578,7 +578,7 @@ capped at 27 days + 5 penalty days (₹1,000) → ₹13,700. Prepaid on 2026-06-
 
 ## 10. Data model & migrations
 
-Flyway migrations live in **`backend/navix-app/src/main/resources/db/migration/`** — **V1..V114**,
+Flyway migrations live in **`backend/navix-app/src/main/resources/db/migration/`** — **V1..V115**,
 contiguous, applied on boot. Each file's header comment explains *why*; the index is
 [`docs/MIGRATIONS.md`](docs/MIGRATIONS.md).
 
