@@ -269,7 +269,8 @@ payable and closes the loan when met. **Close at amount paid** (`GET/POST /api/c
 case; the only one on Recovery) records the verified amount paid as an APPROVED settlement in one confirmed step
 (decider = proposer = approver — the deliberate SoD exception, reason required, trail row `SETTLEMENT_APPROVED`) and the
 loan closes `SETTLED`; refused while a proposal is pending or money is in flight (`NocService.moneyInFlight`). No
-SETTLEMENT_APPROVED message (its copy says "pay it"); LOAN_CLOSED + the settlement letters follow as usual.
+SETTLEMENT_APPROVED message (its copy says "pay it"); LOAN_CLOSED + the settlement letters follow as usual. UI:
+`components/staff/collections/settle-at-paid.tsx` — the Collections-tab card and the detail popup's header button.
 **Revenue Performance** (`DashboardService.daily`) books the PF on the disbursal day and, at closure, only the
 interest/penalty actually received above the principal (`earnedOnClosure`) — a waiver is never revenue. The audit action tells the two apart: `REPAID` ("Loan fully
 repaid") vs `SETTLED` ("Closed by approved settlement of ₹X", `closeForLoanBySettlement`); both send

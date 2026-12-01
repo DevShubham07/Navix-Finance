@@ -8,8 +8,8 @@
 
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, HandCoins, Loader2, Phone, UserPlus } from "lucide-react";
-import { Badge, ConfirmDialog, EmptyState, ErrorState, Input, Select, Skeleton, toast } from "@/components/ui";
+import { HandCoins, Loader2, Phone, UserPlus } from "lucide-react";
+import { Badge, EmptyState, ErrorState, Input, Select, Skeleton, toast } from "@/components/ui";
 import { Field, FieldGrid } from "@/components/ui/field-grid";
 import { CallLogRow, Section } from "@/components/staff/detail-parts";
 import {
@@ -31,6 +31,7 @@ import { COLLECTION_BUCKETS } from "@/lib/collection-buckets";
 import { parsePositiveRupees, sanitizeRupeeInput } from "@/lib/collections/rupee-amount-input";
 import { useStaffSession } from "@/lib/auth/staff-session";
 import { RecoveryHandoverPanel } from "@/components/staff/collections/recovery-handover";
+import { SettleAtPaidSection, mayCloseAtPaid } from "@/components/staff/collections/settle-at-paid";
 import { can as rbacCan, type Permission } from "@/lib/auth/rbac";
 import { istCalendarToday } from "@/lib/customers/customer-360";
 import { formatDate, formatDateTime } from "@/lib/utils";
@@ -422,111 +423,6 @@ function SettlementSection({ caseId }: { caseId: string }) {
         <p className="mt-2 text-sm text-success-700">Proposed {paiseToINR(propose.data.settlementAmountPaise)} — pending approval.</p>
       )}
       <p className="mt-2 text-xs text-muted">A Collection Head approves it on the Settlements page (separation of duties).</p>
-    </Section>
-  );
-}
-
-/**
- * Who may close a part-paid loan at the amount paid: the Collection Head (working as Head) on a
- * Collection-stage case, ADMIN (working as Admin or Collection Head) on any case — Recovery-stage money
- * is ADMIN's call only. Mirrors SettlementService.settleAtPaid; the server decides.
- */
-function mayCloseAtPaid(realRole: string | undefined, role: string | undefined, stage: CollectionStage): boolean {
-  if (realRole === "ADMIN") return role === "ADMIN" || role === "COLLECTION_HEAD";
-  return realRole === "COLLECTION_HEAD" && role === "COLLECTION_HEAD" && stage === "COLLECTION";
-}
-
-function SettleAtPaidSection({ caseId, onSettled }: { caseId: string; onSettled: () => void }) {
-  const qc = useQueryClient();
-  const [open, setOpen] = React.useState(false);
-  const [note, setNote] = React.useState("");
-  const [noteError, setNoteError] = React.useState<string | null>(null);
-  const q = useQuery({
-    queryKey: ["collections-settle-at-paid", caseId],
-    queryFn: () => collectionsApi.settleAtPaidPreview(caseId),
-    retry: false,
-  });
-  const settle = useMutation({
-    mutationFn: () => collectionsApi.settleAtPaid(caseId, note.trim()),
-    onSuccess: (s) => {
-      setOpen(false);
-      setNote("");
-      qc.invalidateQueries({ queryKey: ["collections-settle-at-paid"] });
-      qc.invalidateQueries({ queryKey: ["collections-settlements"] });
-      onSettled();
-      toast.success(`Loan closed by settlement at ${paiseToINR(s.settlementAmountPaise)}`);
-    },
-  });
-  const p = q.data;
-  // Nothing paid yet: there is no part payment to settle at, so the card stays out of the way.
-  if (q.isLoading || q.error || !p || p.blockCode === "NO_PART_PAYMENT" || p.blockCode === "NOTHING_OUTSTANDING") return null;
-
-  return (
-    <Section title="Close at amount paid" icon={CheckCircle2}>
-      <FieldGrid cols={3}>
-        <Field label="Paid so far" keyLabel tone="ink">{paiseToINR(p.paidPaise)}</Field>
-        <Field label="Outstanding today" tone="error">{paiseToINR(p.outstandingPaise)}</Field>
-        <Field label="Total dues (gross)">{paiseToINR(p.grossDuePaise)}</Field>
-      </FieldGrid>
-      <p className="mt-2 text-xs text-muted">
-        Records the amount already paid as a full &amp; final settlement and closes the loan. The outstanding balance
-        is waived. The borrower is told the loan is closed and gets the Settlement Letter and Settlement Closure
-        Letter.
-      </p>
-      {!p.eligible && p.blockMessage && <p className="mt-2 text-xs text-warning-700">{p.blockMessage}</p>}
-      <div className="mt-3">
-        <button
-          type="button"
-          className="btn btn-sm btn-gold disabled:opacity-50"
-          disabled={!p.eligible}
-          onClick={() => {
-            settle.reset();
-            setNoteError(null);
-            setOpen(true);
-          }}
-        >
-          Move to settlement at {paiseToINR(p.paidPaise)}
-        </button>
-      </div>
-      <ConfirmDialog
-        open={open}
-        title={`Close this loan at ${paiseToINR(p.paidPaise)}?`}
-        confirmLabel="Settle and close loan"
-        busy={settle.isPending}
-        onClose={() => setOpen(false)}
-        onConfirm={() => {
-          if (!note.trim()) {
-            setNoteError("Give a reason for the settlement.");
-            return;
-          }
-          settle.mutate();
-        }}
-        body={
-          <div className="space-y-2">
-            <p>
-              The {paiseToINR(p.paidPaise)} already paid becomes the full &amp; final settlement amount. The
-              remaining <strong>{paiseToINR(p.outstandingPaise)}</strong> is waived and the loan is closed now. This
-              cannot be undone.
-            </p>
-            <label className="block text-xs font-semibold text-ink">
-              Reason (required)
-              <textarea
-                className="field mt-1 w-full"
-                rows={3}
-                maxLength={500}
-                value={note}
-                onChange={(e) => {
-                  setNote(e.target.value);
-                  if (e.target.value.trim()) setNoteError(null);
-                }}
-                placeholder="e.g. Borrower lost job; agreed to close at the amount paid"
-              />
-            </label>
-            {noteError && <p className="text-xs text-error-700">{noteError}</p>}
-            {settle.error && <p className="text-xs text-error-700">{errMessage(settle.error)}</p>}
-          </div>
-        }
-      />
     </Section>
   );
 }

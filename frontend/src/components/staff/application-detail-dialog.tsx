@@ -29,6 +29,7 @@ import { StageSignal } from "@/components/staff/stage-signal";
 import { staffApi, customersApi, type ApplicationStatus } from "@/lib/api/applications";
 import { useStaffMe, useCan, REVIEW_PERMS } from "@/components/staff/pipeline/hooks";
 import { NoAccessNotice } from "@/components/staff/live-pipeline";
+import { SettleAtPaidHeaderButton } from "@/components/staff/collections/settle-at-paid";
 
 /** Stage-aware landing tab. */
 function defaultTabFor(status: ApplicationStatus): string {
@@ -216,6 +217,16 @@ export function ApplicationDetailDialog({
                 )}
               </div>
             </div>
+            {app && (
+              <SettleAtPaidHeaderButton
+                loanId={app.loanId}
+                loanStatus={app.loanStatus}
+                onSettled={() => {
+                  void appQ.refetch();
+                  void detailQ.refetch();
+                }}
+              />
+            )}
             {app?.customerId != null && (
               <Link
                 href={customerPageHref(app.customerId)}
