@@ -175,6 +175,7 @@ const ROLE_PERMISSIONS: Record<StaffRole, Permission[]> = {
     "loan:register",
     "collections:overview",
     "leads:import",
+    "recovery:dashboard", // read-only view of the cases it sent; the backend scopes it to the whole recovery book
   ],
   COLLECTION_EXECUTIVE: ["collections:interact", "mandate:debit", "customer:view", "loan:pipeline", "leads:import"],
   // The recovery AGENCY — an external organisation, firewalled server-side (RecoveryAgencyFirewall) to

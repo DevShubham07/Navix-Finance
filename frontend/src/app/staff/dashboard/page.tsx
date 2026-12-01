@@ -16,6 +16,7 @@ import {
   ROLE_VIEW_REGISTRY,
   type AdminTabId,
 } from "@/components/staff/dashboard/registry";
+import { RecoveryTab } from "@/components/staff/dashboard/tabs/recovery-tab";
 import { allowedViews, resolveView } from "@/components/staff/dashboard/views";
 import { fmtDayLong, todayIso } from "@/components/staff/dashboard/fmt";
 import type { DashParams, DashView } from "@/lib/api/applications";
@@ -90,7 +91,10 @@ function Dashboard() {
   const views = allowedViews(realRole);
   const tab = (ADMIN_TABS.find((t) => t.id === sp.get("tab"))?.id ?? "snapshot") as AdminTabId;
   const tabProps = { params, open, realAdmin: realRole === "ADMIN", periodLabel };
-  const Body = view === "ADMIN" ? ADMIN_TAB_REGISTRY[tab] : ROLE_VIEW_REGISTRY[view];
+  // The Collection Head also reads the Hard Recovery dashboard (the cases it sent), as a second tab.
+  const headTab = view === "COLLECTION_HEAD" && sp.get("tab") === "recovery" ? "recovery" : "collections";
+  const Body =
+    view === "ADMIN" ? ADMIN_TAB_REGISTRY[tab] : headTab === "recovery" ? RecoveryTab : ROLE_VIEW_REGISTRY[view];
 
   const refresh = () =>
     void queryClient.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("staff-dashboard-") });
@@ -145,6 +149,26 @@ function Dashboard() {
               </button>
             );
           })}
+        </div>
+      )}
+
+      {view === "COLLECTION_HEAD" && (
+        <div role="tablist" aria-label="Collection Head dashboard sections" className="mb-4 flex gap-1 overflow-x-auto rounded-xl bg-navy p-1.5">
+          {([["collections", "Collections"], ["recovery", "Hard Recovery"]] as const).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={headTab === id}
+              onClick={() => setUrl({ tab: id === "collections" ? null : id })}
+              className={cn(
+                "shrink-0 whitespace-nowrap rounded-lg px-3.5 py-1.5 text-xs font-semibold transition",
+                headTab === id ? "bg-white text-navy shadow" : "text-white/80 hover:bg-white/10 hover:text-white",
+              )}
+            >
+              {label}
+            </button>
+          ))}
         </div>
       )}
 

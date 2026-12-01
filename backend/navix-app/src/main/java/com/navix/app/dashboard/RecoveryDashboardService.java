@@ -32,7 +32,8 @@ import java.util.Set;
  * over, and which cases need a human today.
  *
  * <p>Views: ADMIN (whole book, or the staff it is narrowed to), RECOVERY_HEAD (whole book — the Head
- * owns the unallocated queue too) and RECOVERY_EXECUTIVE (only the cases the officer holds).
+ * owns the unallocated queue too), COLLECTION_HEAD (whole book, read-only — it sent these cases) and
+ * RECOVERY_EXECUTIVE (only the cases the officer holds).
  *
  * <p>Conventions shared with the rest of the dashboard: money is integer paise; "outstanding" is the
  * compute-on-read balance ({@link RepaymentService}), never the cached {@code loan.outstanding}; money
@@ -109,7 +110,7 @@ public class RecoveryDashboardService {
 
     @Transactional(readOnly = true)
     public Recovery recovery(DashboardScope scope, LocalDate from, LocalDate to) {
-        scope.require("ADMIN", "RECOVERY_HEAD", "RECOVERY_EXECUTIVE");
+        scope.require("ADMIN", "RECOVERY_HEAD", "RECOVERY_EXECUTIVE", "COLLECTION_HEAD");
         LocalDate today = DashboardService.today();
         boolean selfView = scope.viewIn("RECOVERY_EXECUTIVE");
         // Whose cases count: an executive view is its roster ([self] for a real executive); the Head sees
@@ -117,7 +118,7 @@ public class RecoveryDashboardService {
         Set<Long> officers;
         if (selfView) {
             officers = new HashSet<>(scope.staffIds());
-        } else if (scope.viewIn("RECOVERY_HEAD")) {
+        } else if (scope.viewIn("RECOVERY_HEAD", "COLLECTION_HEAD")) {
             officers = null;
         } else {
             officers = scope.allStaff() ? null : new HashSet<>(scope.staffIds());
