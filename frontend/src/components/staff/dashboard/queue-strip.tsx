@@ -1,6 +1,6 @@
 "use client";
 
-import { canActOnStage } from "@/lib/collections/stage";
+import { canActOnStage, canApproveStage } from "@/lib/collections/stage";
 import * as React from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -68,7 +68,7 @@ const ROLE_HREF: Partial<Record<StaffRole, string>> = {
   CREDIT_HEAD: "/staff/applications",
   DISBURSEMENT_HEAD: "/staff/applications",
   ACCOUNTANT: "/staff/applications",
-  COLLECTION_HEAD: "/staff/applications",
+  COLLECTION_HEAD: "/staff/collections/settlements", // proposed settlements live here, not on the payment-approvals page
   COLLECTION_EXECUTIVE: "/staff/applications",
   RECOVERY_HEAD: "/staff/applications",
   RECOVERY_EXECUTIVE: "/staff/applications",
@@ -243,9 +243,9 @@ export function QueueStrip({ role, staffId }: { role: StaffRole; staffId?: strin
   if (!queue) return null;
 
   const queueData: RoleQueue = queueQuery.data ?? { apps: [], extras: [], failed: false };
-  // Only the settlements this Head may decide: a Collection Head's recovery-stage ones are the Recovery Head's.
+  // Only what this Head may decide: recovery-stage money is Admin's (canApproveStage); the Recovery Head sees its own book.
   const pendingSettlements = (settlementsQuery.data ?? []).filter(
-    (s) => s.status === "PROPOSED" && canActOnStage(role, s.stage),
+    (s) => s.status === "PROPOSED" && (role === "COLLECTION_HEAD" ? canApproveStage(role, s.stage) : canActOnStage(role, s.stage)),
   ).length;
   const settlementExtras: QueueExtra[] =
     deskHead && pendingSettlements > 0 ? [settlementsExtra(pendingSettlements)] : [];
