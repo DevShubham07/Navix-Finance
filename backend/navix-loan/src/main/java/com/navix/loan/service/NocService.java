@@ -110,7 +110,29 @@ public class NocService {
         if (loan.getStatus() != LoanStatus.CLOSED) {
             return Optional.of(HoldReason.NOT_CLOSED);
         }
-        Long id = loan.getId();
+        Optional<HoldReason> inFlight = moneyInFlight(loan.getId());
+        if (inFlight.isPresent()) {
+            return inFlight;
+        }
+        var balance = repaymentService.outstandingBreakdownAsOf(loan, null);
+        if (balance.settledAmountPaise() != null && balance.verifiedPaise() > balance.settledAmountPaise()) {
+            return Optional.of(HoldReason.SETTLEMENT_NEEDS_REVIEW);
+        }
+        if (balance.outstandingPaise() > 0L) {
+            return Optional.of(HoldReason.BALANCE_DUE);
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * Money on the loan that has not reached its final state yet — a repayment awaiting the
+     * Accountant, a PayU checkout still open or awaiting review, a NACH debit in flight or awaiting
+     * its reconcile pass, or a collections payment awaiting the Head or the Accountant. Independent of
+     * the loan's status, so it also guards closing an open loan at the amount already paid
+     * (settle-at-paid): any of these could still land and change "what was paid".
+     */
+    @Transactional(readOnly = true)
+    public Optional<HoldReason> moneyInFlight(Long id) {
         if (paymentRepository.existsByLoanIdAndStatus(id, PaymentStatus.PENDING_VERIFICATION)) {
             return Optional.of(HoldReason.PAYMENT_PENDING_VERIFICATION);
         }
@@ -125,13 +147,6 @@ public class NocService {
         }
         if (collectionCaseDirectory.hasPendingPayment(id)) {
             return Optional.of(HoldReason.COLLECTION_PAYMENT_PENDING);
-        }
-        var balance = repaymentService.outstandingBreakdownAsOf(loan, null);
-        if (balance.settledAmountPaise() != null && balance.verifiedPaise() > balance.settledAmountPaise()) {
-            return Optional.of(HoldReason.SETTLEMENT_NEEDS_REVIEW);
-        }
-        if (balance.outstandingPaise() > 0L) {
-            return Optional.of(HoldReason.BALANCE_DUE);
         }
         return Optional.empty();
     }

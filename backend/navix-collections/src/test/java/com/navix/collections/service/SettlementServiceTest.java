@@ -409,4 +409,112 @@ class SettlementServiceTest {
         verify(collectionsService).recordCaseEvent(org.mockito.ArgumentMatchers.eq(c),
                 org.mockito.ArgumentMatchers.eq("SETTLEMENT_REJECTED"), any(), any(), any());
     }
+
+    // ---- settle at the amount already paid ----------------------------------------------------
+
+    private static LoanSummary liveLoan(String status, long outstanding) {
+        return new LoanSummary(2L, 7L, 1L, status, 1_000_000L, 882_000L, 1_270_000L, outstanding,
+                LocalDate.now().minusDays(40), LocalDate.now().minusDays(10), "Ravi Kumar",
+                "ABXXXXX34F", "9876543210", "Acme Corp", "SALARIED", 4_000_000L, "HDFC", false);
+    }
+
+    private static com.navix.common.loan.LoanDues dues(long paid) {
+        return new com.navix.common.loan.LoanDues(2L, 270_000L, 27, 200_000L, 10, paid, 1_470_000L, null,
+                "ravi@example.com", "1234567890", "HDFC0000001", 742L);
+    }
+
+    private void partPaidLoan(long paid, long outstanding) {
+        when(caseRepository.findById(caseId)).thenReturn(Optional.of(caseWithLoan()));
+        when(loanDirectory.findLoan(2L)).thenReturn(Optional.of(liveLoan("OVERDUE", outstanding)));
+        when(loanDirectory.findDues(any())).thenReturn(java.util.Map.of(2L, dues(paid)));
+        org.mockito.Mockito.lenient().when(settlementRepository.findByCollectionCaseId(caseId))
+                .thenReturn(java.util.List.of());
+        org.mockito.Mockito.lenient().when(loanDirectory.unresolvedMoney(2L)).thenReturn(Optional.empty());
+    }
+
+    @Test
+    void settleAtPaidRecordsAnApprovedSettlementOfThePaidAmountAndClosesTheLoan() {
+        ActorContext.set(HEAD);
+        partPaidLoan(800_000L, 670_000L);
+        when(loanDirectory.findLoan(2L)).thenReturn(Optional.of(liveLoan("OVERDUE", 670_000L)),
+                Optional.of(liveLoan("CLOSED", 0L)));
+        when(settlementRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+
+        SettlementView v = service.settleAtPaid(caseId, "Borrower lost job");
+
+        org.mockito.ArgumentCaptor<Settlement> saved = org.mockito.ArgumentCaptor.forClass(Settlement.class);
+        verify(settlementRepository).save(saved.capture());
+        assertThat(saved.getValue().getSettlementAmount()).isEqualTo(800_000L);
+        assertThat(saved.getValue().getStatus()).isEqualTo(SettlementStatus.APPROVED);
+        assertThat(saved.getValue().getApprovedBy()).isEqualTo(8L);
+        assertThat(saved.getValue().getProposedBy()).isEqualTo(8L);
+        assertThat(v.settlementAmountPaise()).isEqualTo(800_000L);
+        verify(collectionsService).assertMayApprove(caseId);
+        verify(loanDirectory).recomputeOutstanding(2L);
+        verify(collectionsService).recordCaseEvent(any(), any(), org.mockito.ArgumentMatchers.contains("Borrower lost job"),
+                any(), any());
+    }
+
+    @Test
+    void settleAtPaidIsRefusedToAnExecutive() {
+        ActorContext.set(OFFICER);
+        assertThatThrownBy(() -> service.settleAtPaid(caseId, "x"))
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("code", "FORBIDDEN_ROLE");
+        verify(settlementRepository, never()).save(any());
+    }
+
+    @Test
+    void settleAtPaidNeedsAReason() {
+        ActorContext.set(HEAD);
+        assertThatThrownBy(() -> service.settleAtPaid(caseId, "  "))
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("code", "NOTE_REQUIRED");
+        verify(settlementRepository, never()).save(any());
+    }
+
+    @Test
+    void settleAtPaidIsRefusedWithNothingPaid() {
+        ActorContext.set(HEAD);
+        partPaidLoan(0L, 1_470_000L);
+        assertThatThrownBy(() -> service.settleAtPaid(caseId, "reason"))
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("code", "NO_PART_PAYMENT");
+        verify(settlementRepository, never()).save(any());
+    }
+
+    @Test
+    void settleAtPaidIsRefusedWhileMoneyIsStillInFlight() {
+        ActorContext.set(HEAD);
+        partPaidLoan(800_000L, 670_000L);
+        when(loanDirectory.unresolvedMoney(2L)).thenReturn(Optional.of("A payment on this loan is still being verified"));
+        assertThatThrownBy(() -> service.settleAtPaid(caseId, "reason"))
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("code", "MONEY_IN_FLIGHT");
+        verify(settlementRepository, never()).save(any());
+    }
+
+    @Test
+    void settleAtPaidIsRefusedWhileAProposalAwaitsADecision() {
+        ActorContext.set(HEAD);
+        partPaidLoan(800_000L, 670_000L);
+        when(settlementRepository.findByCollectionCaseId(caseId)).thenReturn(java.util.List.of(proposedByOfficer()));
+        assertThatThrownBy(() -> service.settleAtPaid(caseId, "reason"))
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("code", "SETTLEMENT_PENDING");
+        verify(settlementRepository, never()).save(any());
+    }
+
+    @Test
+    void settleAtPaidPreviewReportsPaidAndWaivedFigures() {
+        ActorContext.set(HEAD);
+        partPaidLoan(800_000L, 670_000L);
+
+        var p = service.previewSettleAtPaid(caseId);
+
+        assertThat(p.eligible()).isTrue();
+        assertThat(p.paidPaise()).isEqualTo(800_000L);
+        assertThat(p.outstandingPaise()).isEqualTo(670_000L);
+        assertThat(p.blockCode()).isNull();
+    }
 }

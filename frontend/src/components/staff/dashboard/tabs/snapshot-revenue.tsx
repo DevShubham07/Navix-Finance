@@ -91,7 +91,7 @@ export function Revenue(props: DashTabProps) {
   return (
     <ChartCard
       title="Revenue Performance"
-      info="Cumulative revenue: processing fee on loans disbursed that day + interest and penalty on loans closed that day. GST is not revenue."
+      info="Cumulative revenue actually received. Until a loan closes only its processing fee counts (taken upfront, on the disbursal day). Interest and penalty count on the day the loan closes, and only what the borrower really paid above the principal — a loan settled below its dues books only the part received. GST is not revenue."
       accent={SERIES.good}
       loading={q.isLoading}
       error={q.error}
@@ -176,7 +176,7 @@ export function InterestPf(props: DashTabProps) {
   return (
     <ChartCard
       title="Interest & PF (daily)"
-      info="Per day: interest collected on loans closed that day (blue) and processing fee on loans disbursed that day (green). Click a day to see the loans disbursed."
+      info="Per day: interest actually received on loans closed that day (blue — only what was paid above the principal) and processing fee on loans disbursed that day (green). Click a day to see the loans disbursed."
       accent={SERIES.interest}
       loading={q.isLoading}
       error={q.error}

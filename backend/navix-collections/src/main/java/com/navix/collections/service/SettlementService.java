@@ -201,6 +201,134 @@ public class SettlementService {
         return toView(saved);
     }
 
+    // ---- settle at the amount already paid -------------------------------------------------------
+
+    /** Loan statuses a settle-at-paid can close (an application in ACTIVE/OVERDUE behind them). */
+    private static final Set<String> LIVE_LOAN_STATUSES = Set.of("ACTIVE", "OVERDUE", "IN_COLLECTIONS");
+
+    /** The loan, its live balance and what was paid, plus the first reason settle-at-paid is refused. */
+    private record SettleAtPaidCheck(CollectionCase kase, LoanSummary loan, long paid, long outstanding,
+                                     long grossDue, String blockCode, String blockMessage) {
+        boolean eligible() {
+            return blockCode == null;
+        }
+    }
+
+    /**
+     * What {@link #settleAtPaid} would do on this case, for the confirmation dialog. Same role and
+     * stage guards as the action itself (Collection Head on a Collection-stage case, ADMIN always,
+     * ADMIN only once the case is in Recovery); a case the action cannot close comes back with
+     * {@code eligible=false} and the reason rather than an error, so the screen can say why.
+     */
+    @Transactional(readOnly = true)
+    public com.navix.collections.dto.CollectionsDtos.SettleAtPaidPreview previewSettleAtPaid(UUID caseId) {
+        requireOneOf(HEAD_ROLES);
+        collectionsService.assertMayApprove(caseId);
+        SettleAtPaidCheck c = checkSettleAtPaid(caseId);
+        return new com.navix.collections.dto.CollectionsDtos.SettleAtPaidPreview(caseId, c.kase().getLoanId(),
+                c.paid(), c.outstanding(), c.grossDue(), c.eligible(), c.blockCode(), c.blockMessage());
+    }
+
+    /**
+     * Close a part-paid loan by settlement at exactly what the borrower has already paid: the
+     * verified payments become the full-and-final figure and the rest of today's balance is waived.
+     * One confirmed step by the Collection Head (or ADMIN; ADMIN only on a Recovery-stage case) —
+     * the settlement is recorded APPROVED with the decider as both proposer and approver, which is
+     * the deliberate exception to the propose → approve maker-checker: no money changes hands, the
+     * decision is a write-off of the remainder, and it is reserved to the people who approve
+     * settlements anyway. The reason is mandatory and lands on the case trail.
+     *
+     * <p>The loan then closes through the ordinary settlement path ({@code recomputeOutstanding} →
+     * {@code closeForLoanBySettlement}, audit action {@code SETTLED}), so the borrower gets the
+     * LOAN_CLOSED message, the Settlement Letter and Settlement Closure Letter are available at once,
+     * and the closure letter goes out on the auto-NOC schedule. No SETTLEMENT_APPROVED message is
+     * sent — its copy asks the borrower to pay, and here there is nothing left to pay.
+     *
+     * @throws BusinessException {@code NO_PART_PAYMENT}, {@code NOTHING_OUTSTANDING}, {@code LOAN_NOT_LIVE},
+     *                           {@code SETTLEMENT_PENDING}, {@code MONEY_IN_FLIGHT}, {@code NOTE_REQUIRED}
+     */
+    @Transactional
+    public SettlementView settleAtPaid(UUID caseId, String note) {
+        requireOneOf(HEAD_ROLES);
+        collectionsService.assertMayApprove(caseId);
+        String reason = note == null ? "" : note.trim();
+        if (reason.isEmpty()) {
+            throw new BusinessException("NOTE_REQUIRED", "Give a reason for closing the loan at the amount paid");
+        }
+        if (reason.length() > 500) {
+            reason = reason.substring(0, 500);
+        }
+        SettleAtPaidCheck c = checkSettleAtPaid(caseId);
+        if (!c.eligible()) {
+            throw new BusinessException(c.blockCode(), c.blockMessage());
+        }
+        long actor = actorStaffId();
+        Instant now = Instant.now();
+        Settlement s = new Settlement();
+        s.setCollectionCaseId(caseId);
+        s.setSettlementAmount(c.paid());
+        s.setProposedBy(actor);
+        s.setStatus(SettlementStatus.APPROVED);
+        s.setApprovedBy(actor);
+        s.setApprovedAt(now);
+        s.setCreatedAt(now);
+        Settlement saved = settlementRepository.save(s);
+        collectionsService.recordCaseEvent(c.kase(), com.navix.collections.entity.CollectionStageEvent.SETTLEMENT_APPROVED,
+                String.format("Settled at amount paid %s; balance %s waived. %s",
+                        rupees(c.paid()), rupees(c.outstanding()), reason), null, null);
+        Long loanId = c.kase().getLoanId();
+        // The settlement now equals what was paid, so the balance is 0 as of the last payment and the
+        // loan (and its application) close here, in this transaction.
+        loanDirectory.recomputeOutstanding(loanId);
+        String status = loanDirectory.findLoan(loanId).map(LoanSummary::status).orElse(null);
+        if (!"CLOSED".equals(status)) {
+            throw new BusinessException("SETTLEMENT_NOT_CLOSED",
+                    "The loan did not close at the amount paid; nothing was changed");
+        }
+        return toView(saved);
+    }
+
+    private SettleAtPaidCheck checkSettleAtPaid(UUID caseId) {
+        CollectionCase kase = caseRepository.findById(caseId)
+                .orElseThrow(() -> new ResourceNotFoundException("CollectionCase", String.valueOf(caseId)));
+        Long loanId = kase.getLoanId();
+        LoanSummary loan = loanId == null ? null : loanDirectory.findLoan(loanId).orElse(null);
+        if (loan == null) {
+            throw new ResourceNotFoundException("Loan", String.valueOf(loanId));
+        }
+        LoanDues dues = loanDirectory.findDues(List.of(loanId)).get(loanId);
+        long paid = dues == null ? 0L : dues.paidPaise();
+        long grossDue = dues == null ? 0L : dues.grossDuePaise();
+        long outstanding = loan.outstandingPaise() == null ? 0L : loan.outstandingPaise();
+        String code = null;
+        String message = null;
+        if (loan.status() == null || !LIVE_LOAN_STATUSES.contains(loan.status())) {
+            code = "LOAN_NOT_LIVE";
+            message = "Only an active or overdue loan can be closed at the amount paid";
+        } else if (paid <= 0L) {
+            code = "NO_PART_PAYMENT";
+            message = "Nothing has been paid on this loan yet — there is no part payment to settle at";
+        } else if (outstanding <= 0L) {
+            code = "NOTHING_OUTSTANDING";
+            message = "Nothing is outstanding on this loan";
+        } else if (settlementRepository.findByCollectionCaseId(caseId).stream()
+                .anyMatch(x -> x.getStatus() == SettlementStatus.PROPOSED)) {
+            code = "SETTLEMENT_PENDING";
+            message = "A settlement proposal on this case is awaiting a decision — approve or reject it first";
+        } else {
+            var inFlight = loanDirectory.unresolvedMoney(loanId);
+            if (inFlight.isPresent()) {
+                code = "MONEY_IN_FLIGHT";
+                message = inFlight.get() + " — settle once it is resolved, so the amount paid is final";
+            }
+        }
+        return new SettleAtPaidCheck(kase, loan, paid, outstanding, grossDue, code, message);
+    }
+
+    private static String rupees(long paise) {
+        return String.format("Rs.%d.%02d", paise / 100, paise % 100);
+    }
+
     /** Case-trail row (V112) for a settlement action, written in the action's own transaction. */
     private void trail(String action, Settlement s) {
         String note = String.format("Settlement Rs.%d.%02d", s.getSettlementAmount() / 100, s.getSettlementAmount() % 100);

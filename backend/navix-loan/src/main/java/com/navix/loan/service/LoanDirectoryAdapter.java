@@ -52,6 +52,7 @@ public class LoanDirectoryAdapter implements LoanDirectory {
     private final CustomerReviewService reviewService;
     private final com.navix.loan.pdf.ClosureCertificatePdfRenderer certificateRenderer;
     private final LoanLetterArchive letterArchive;
+    private final NocService nocService;
 
     @Override
     @Transactional(readOnly = true)
@@ -279,6 +280,15 @@ public class LoanDirectoryAdapter implements LoanDirectory {
     }
 
     /** Build the snapshot, resolving the borrower via the application's KYC profile (both nullable). */
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<String> unresolvedMoney(Long loanId) {
+        if (loanId == null) {
+            return Optional.empty();
+        }
+        return nocService.moneyInFlight(loanId).map(NocService.HoldReason::message);
+    }
+
     private LoanSummary toSummary(Loan loan) {
         LoanApplication app = applicationRepository.findByLoanId(loan.getId()).orElse(null);
         CustomerProfile profile = app != null

@@ -4844,6 +4844,20 @@ export interface StageEventView {
   toOfficerName?: string | null;
 }
 
+/** GET /api/collections/cases/{id}/settle-at-paid — the confirmation figures (paise). */
+export interface SettleAtPaidPreview {
+  caseId: string;
+  loanId: number;
+  /** Verified payments so far — becomes the settlement amount. */
+  paidPaise: number;
+  /** Balance owed today — waived by the settlement. */
+  outstandingPaise: number;
+  grossDuePaise: number;
+  eligible: boolean;
+  blockCode: string | null;
+  blockMessage: string | null;
+}
+
 export interface RecoveryHandoverResult {
   sent: number[];
   skipped: { loanId: number; code: string; message: string }[];
@@ -5096,6 +5110,15 @@ export const collectionsApi = {
 
   proposeSettlement: (caseId: string, settlementAmountPaise: number) =>
     bff<SettlementView>(`${COLLECTIONS_BASE}/cases/${caseId}/settlements`, "POST", { settlementAmountPaise }),
+  /** What closing this part-paid case at the amount already paid would do (Collection Head / Admin). */
+  settleAtPaidPreview: (caseId: string) =>
+    bff<SettleAtPaidPreview>(`${COLLECTIONS_BASE}/cases/${caseId}/settle-at-paid`, "GET"),
+  /**
+   * Collection Head / Admin (Admin only on a Recovery case): close the loan by settlement at exactly the
+   * verified amount paid; the remaining balance is waived. `note` (the reason) is required.
+   */
+  settleAtPaid: (caseId: string, note: string) =>
+    bff<SettlementView>(`${COLLECTIONS_BASE}/cases/${caseId}/settle-at-paid`, "POST", { note }),
   listSettlements: () => bff<SettlementView[]>(`${COLLECTIONS_BASE}/settlements`, "GET"),
   approveSettlement: (settlementId: string) =>
     bff<SettlementView>(`${COLLECTIONS_BASE}/settlements/${settlementId}/approve`, "POST"),

@@ -106,6 +106,16 @@ public interface LoanDirectory {
     void recomputeOutstanding(Long loanId);
 
     /**
+     * Why money on this loan is still unresolved — a repayment awaiting verification, an open PayU
+     * checkout or review, a NACH debit in flight, a collections payment pending — as the message staff
+     * read; empty when nothing is. Guards closing a loan at the amount already paid: none of these may
+     * still be able to change that figure. Defaults to empty so test doubles need not implement it.
+     */
+    default Optional<String> unresolvedMoney(Long loanId) {
+        return Optional.empty();
+    }
+
+    /**
      * The borrower's closure document (No Dues certificate, or a settlement closure letter) as PDF
      * bytes — empty unless the loan exists and is CLOSED. Actor-free: the async LOAN_CLOSED email
      * listener attaches it. Defaults to empty so test doubles need not implement it.

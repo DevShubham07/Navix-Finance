@@ -269,6 +269,23 @@ public class CollectionsController {
         return ApiResponse.ok(settlementService.propose(caseId, request.settlementAmountPaise()));
     }
 
+    /** What closing this part-paid case at the amount already paid would do (confirmation dialog). */
+    @GetMapping("/cases/{caseId}/settle-at-paid")
+    public ApiResponse<com.navix.collections.dto.CollectionsDtos.SettleAtPaidPreview> previewSettleAtPaid(
+            @PathVariable UUID caseId) {
+        return ApiResponse.ok(settlementService.previewSettleAtPaid(caseId));
+    }
+
+    /**
+     * Collection Head / ADMIN (ADMIN only on a Recovery-stage case): close a part-paid loan by
+     * settlement at exactly the verified amount paid; the rest is waived. Reason required.
+     */
+    @PostMapping("/cases/{caseId}/settle-at-paid")
+    public ApiResponse<SettlementView> settleAtPaid(@PathVariable UUID caseId,
+            @Valid @RequestBody com.navix.collections.dto.CollectionsDtos.SettleAtPaidRequest request) {
+        return ApiResponse.ok(settlementService.settleAtPaid(caseId, request.note()));
+    }
+
     /** All settlements (pending + approved) for the collections settlements worklist. */
     @GetMapping("/settlements")
     public ApiResponse<List<SettlementView>> listSettlements() {

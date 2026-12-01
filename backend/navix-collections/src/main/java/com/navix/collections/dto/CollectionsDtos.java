@@ -57,6 +57,26 @@ public final class CollectionsDtos {
     public record ProposeSettlementRequest(@Positive long settlementAmountPaise) {
     }
 
+    /** Collection Head / ADMIN closes a part-paid loan at what was already paid; {@code note} is the reason. */
+    public record SettleAtPaidRequest(@NotBlank String note) {
+    }
+
+    /**
+     * What settle-at-paid would do on a case, for the confirmation dialog: the verified amount paid
+     * (which becomes the settlement figure), the balance owed today (which is waived), and — when the
+     * action is not available — why ({@code blockCode} + {@code blockMessage}). All money in paise.
+     */
+    public record SettleAtPaidPreview(
+            java.util.UUID caseId,
+            Long loanId,
+            long paidPaise,
+            long outstandingPaise,
+            long grossDuePaise,
+            boolean eligible,
+            String blockCode,
+            String blockMessage) {
+    }
+
     /**
      * A row in the collections worklist: the case plus enough real loan/borrower
      * detail to render the list. DPD and bucket are computed live from the loan's

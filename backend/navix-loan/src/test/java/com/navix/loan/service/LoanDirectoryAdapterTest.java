@@ -58,7 +58,8 @@ class LoanDirectoryAdapterTest {
     @BeforeEach
     void setUp() {
         adapter = new LoanDirectoryAdapter(loanRepository, applicationRepository, profileRepository,
-                repaymentService, reviewService, new com.navix.loan.pdf.ClosureCertificatePdfRenderer(), letterArchive);
+                repaymentService, reviewService, new com.navix.loan.pdf.ClosureCertificatePdfRenderer(), letterArchive,
+                org.mockito.Mockito.mock(NocService.class));
     }
 
     private Loan loan(long id, LoanStatus status) {

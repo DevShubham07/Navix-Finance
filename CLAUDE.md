@@ -264,7 +264,14 @@ per-executive table and an act-first list.
 **PayU** payment and a **NACH** debit are recorded `VERIFIED` in one step (gateway- or
 bank-confirmed). When the penalty-aware outstanding reaches 0, the loan closes and
 `closeForLoan` moves the application `ACTIVE/OVERDUE → CLOSED`. An approved settlement caps the
-payable and closes the loan when met. The audit action tells the two apart: `REPAID` ("Loan fully
+payable and closes the loan when met. **Close at amount paid** (`GET/POST /api/collections/cases/{id}/settle-at-paid {note}`,
+`SettlementService.settleAtPaid`): on a part-paid live loan the Collection Head (Collection-stage case) or ADMIN (any
+case; the only one on Recovery) records the verified amount paid as an APPROVED settlement in one confirmed step
+(decider = proposer = approver — the deliberate SoD exception, reason required, trail row `SETTLEMENT_APPROVED`) and the
+loan closes `SETTLED`; refused while a proposal is pending or money is in flight (`NocService.moneyInFlight`). No
+SETTLEMENT_APPROVED message (its copy says "pay it"); LOAN_CLOSED + the settlement letters follow as usual.
+**Revenue Performance** (`DashboardService.daily`) books the PF on the disbursal day and, at closure, only the
+interest/penalty actually received above the principal (`earnedOnClosure`) — a waiver is never revenue. The audit action tells the two apart: `REPAID` ("Loan fully
 repaid") vs `SETTLED` ("Closed by approved settlement of ₹X", `closeForLoanBySettlement`); both send
 LOAN_CLOSED. Settlement closures before this change read `REPAID` — V109 appended a `CLOSURE_CORRECTED`
 row to each; the `settlement` table stays the source of truth.

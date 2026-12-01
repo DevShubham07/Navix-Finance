@@ -344,15 +344,18 @@ public class DashboardService {
     public Daily daily(DashboardScope scope, LocalDate from, LocalDate to) {
         scope.require("ADMIN", "DISBURSEMENT_HEAD", "ACCOUNTANT");
         Map<LocalDate, Long> pf = business.pfByDay(from, to);
-        Map<LocalDate, long[]> accrued = new HashMap<>(); // [interest, penalty] frozen at the day each loan closed
+        // [interest, penalty] actually RECEIVED, booked on the day each loan closed. Until a loan
+        // closes, only its processing fee (taken upfront at disbursal) is revenue.
+        Map<LocalDate, long[]> accrued = new HashMap<>();
         List<Loan> closedLoans = loadLoans(business.closedLoanIds(from, to));
         Map<Long, OutstandingBreakdown> priced = price(closedLoans, today());
         for (Loan l : closedLoans) {
             OutstandingBreakdown b = priced.get(l.getId());
             if (b == null || l.getClosedOn() == null) continue;
+            long[] earned = earnedOnClosure(l.getPrincipal(), b);
             long[] slot = accrued.computeIfAbsent(l.getClosedOn(), d -> new long[2]);
-            slot[0] += b.interestPaise();
-            slot[1] += b.penaltyPaise();
+            slot[0] += earned[0];
+            slot[1] += earned[1];
         }
         List<DayRow> days = new ArrayList<>();
         long cumulative = 0;
@@ -369,6 +372,23 @@ public class DashboardService {
             days.add(new DayRow(d.toString(), dayPf, a[0], a[1], cumulative));
         }
         return new Daily(days, new DailyTotals(totalPf, totalInterest, totalPenalty, cumulative));
+    }
+
+    /**
+     * The interest and penalty a closed loan actually brought in: what the borrower paid beyond the
+     * principal, applied to interest first and then penalty, never more than was accrued. A loan
+     * closed by settlement below its dues therefore books only what was really received — a loan
+     * settled at or below the principal books no interest at all (the accrued figure was waived, not
+     * earned). An overpayment above the dues is owed back, so it is not revenue either.
+     *
+     * @return {@code [interest, penalty]} in paise
+     */
+    static long[] earnedOnClosure(Long principalPaise, OutstandingBreakdown b) {
+        long principal = principalPaise == null ? 0L : principalPaise;
+        long received = Math.max(0L, b.verifiedPaise() - principal);
+        long interest = Math.min(Math.max(0L, b.interestPaise()), received);
+        long penalty = Math.min(Math.max(0L, b.penaltyPaise()), received - interest);
+        return new long[] {interest, penalty};
     }
 
     // ---- pre-closure week -------------------------------------------------------------------
