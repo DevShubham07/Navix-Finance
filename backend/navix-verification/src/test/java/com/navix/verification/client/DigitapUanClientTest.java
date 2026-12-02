@@ -183,6 +183,45 @@ class DigitapUanClientTest {
     }
 
     @Test
+    void dobIsDroppedWhenEmployeeNameIsMissing() {
+        Bound b = bind();
+        // pan + mobile + dob with no name matches no lookup method — production 400 "One or more
+        // parameters format is wrong or missing" (2026-12-02). pan + mobile alone is method 4.
+        b.server().expect(requestTo(BASE + ENDPOINT))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(jsonPath("$.pan").value("AAAPA0000A"))
+                .andExpect(jsonPath("$.mobile").value("9000000000"))
+                .andExpect(jsonPath("$.dob").doesNotExist())
+                .andExpect(jsonPath("$.employee_name").doesNotExist())
+                .andRespond(withSuccess("""
+                        {"http_response_code":200,"request_id":"REQ-UAN-6","result_code":103,
+                         "message":"No record(s) found"}
+                        """, MediaType.APPLICATION_JSON));
+
+        new DigitapUanClient(b.restClient())
+                .verify("AAAPA0000A", "9000000000", "2000-01-31", null, "Example Employer", null, "ref-6");
+
+        b.server().verify();
+    }
+
+    @Test
+    void dobRidesAlongWhenEmployeeNameIsPresent() {
+        Bound b = bind();
+        b.server().expect(requestTo(BASE + ENDPOINT))
+                .andExpect(jsonPath("$.dob").value("2000-01-31"))
+                .andExpect(jsonPath("$.employee_name").value("FIRSTNAME LASTNAME"))
+                .andRespond(withSuccess("""
+                        {"http_response_code":200,"request_id":"REQ-UAN-7","result_code":103,
+                         "message":"No record(s) found"}
+                        """, MediaType.APPLICATION_JSON));
+
+        new DigitapUanClient(b.restClient())
+                .verify("AAAPA0000A", "9000000000", "2000-01-31", "FIRSTNAME LASTNAME", null, null, "ref-7");
+
+        b.server().verify();
+    }
+
+    @Test
     void fallsBackToTheUanArrayWhenMatchingUanIsAbsent() {
         Bound b = bind();
         stub(b.server(), """

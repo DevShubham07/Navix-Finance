@@ -78,8 +78,14 @@ public class DigitapUanClient {
             // The provider rejects employer_name unless employee_name rides along, so drop it rather
             // than send a request we know is invalid.
             String employer = isBlank(employeeName) ? null : blankToNull(employerName);
+            // Same rule for dob: it only belongs to lookup method 5 (pan/mobile + dob + employee_name).
+            // pan + mobile + dob with no name matches no method and is a 400 "One or more parameters
+            // format is wrong or missing" — 11 of 14 UAN failures 2026-11-30 .. 12-02, every one a file
+            // whose PAN provider was down so the profile never got a name. Without it, pan + mobile
+            // is the valid method 4.
+            String dobToSend = isBlank(employeeName) ? null : blankToNull(dob);
             request = new UanLookupRequest(
-                    ref(clientRef), blankToNull(pan), blankToNull(mobile), blankToNull(dob),
+                    ref(clientRef), blankToNull(pan), blankToNull(mobile), dobToSend,
                     blankToNull(employeeName), employer, null);
         }
 
