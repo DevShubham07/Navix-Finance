@@ -6,6 +6,7 @@ import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxi
 import { ChevronDown, ChevronRight, ShieldCheck } from "lucide-react";
 import { Badge, EmptyState, ErrorState, Skeleton } from "@/components/ui";
 import { downloadReportXlsx } from "@/lib/export/report-export";
+import { useCan } from "@/components/staff/pipeline/hooks";
 import { StatCard } from "@/components/staff/staff-ui";
 import { SearchBar } from "@/components/staff/search-bar";
 import { mandatesApi, paiseToINR, type MandateDebitRow, type MandateListRow } from "@/lib/api/applications";
@@ -20,7 +21,8 @@ const FILTERS: { id: string; label: string }[] = [
   { id: "ACTIVE", label: "Active" },
   { id: "PENDING", label: "Awaiting authorisation" },
   { id: "ACTIVE_LAST_DEBIT_FAILED", label: "Active · last debit failed" },
-  { id: "FAILED", label: "Failed / expired" },
+  { id: "FAILED", label: "Failed / expired / revoked" },
+  { id: "REVOKED", label: "Revoked by customer/bank" },
   { id: "CANCELLED", label: "Cancelled" },
   { id: "BANK_UNSUPPORTED", label: "Bank not supported" },
   { id: "ALL", label: "All" },
@@ -72,6 +74,7 @@ export function MandatesView({ onOpenActions }: { onOpenActions: (applicationId:
   const [q, setQ] = React.useState("");
   const [page, setPage] = React.useState(0);
   const [open, setOpen] = React.useState<number | null>(null);
+  const can = useCan();
 
   const summaryQ = useQuery({ queryKey: ["mandate-summary"], queryFn: () => mandatesApi.summary() });
   const listQ = useQuery({
@@ -86,7 +89,8 @@ export function MandatesView({ onOpenActions }: { onOpenActions: (applicationId:
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <h2 className="text-sm font-semibold text-navy">eNACH registrations</h2>
-        <ExcelDownload />
+        {/* enach-status is Collection Head / ADMIN only on the server; an executive would just get an error. */}
+        {can("loan:register") && <ExcelDownload />}
       </div>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label="Successful" value={s?.activeMandates} accent="success" info="Registered and active: the bank accepted the mandate." />
@@ -261,7 +265,7 @@ function MandateCard({
           </div>
           {m.applicationId != null && (
             <button type="button" className="btn btn-sm btn-navy" onClick={() => onOpenActions(m.applicationId as number)}>
-              <ShieldCheck size={14} /> Open mandate actions
+              <ShieldCheck size={14} /> {m.status === "ACTIVE" ? "Debit now / mandate actions" : "Open mandate actions"}
             </button>
           )}
           <div>

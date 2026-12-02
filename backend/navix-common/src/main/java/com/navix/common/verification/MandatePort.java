@@ -59,8 +59,9 @@ public interface MandatePort {
      * @param uniqueKey       at most 30 of {@code [A-Za-z0-9-_]}; the recovery handle for a timed-out create
      * @param narration       at most 20 chars; what the borrower reads on their bank statement
      */
+    /** @param digioMandateId the mandate's provider id; the debit's frequency is read from it. May be null. */
     record DebitRequest(String umrn, long amountPaise, LocalDate settlementDate, String uniqueKey,
-                        String corporateAccountNumber, String narration) {
+                        String corporateAccountNumber, String narration, String digioMandateId) {
     }
 
     /**

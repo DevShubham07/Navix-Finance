@@ -385,12 +385,20 @@ class DebitServiceTest {
     }
 
     @Test
-    void refusesALoanThatIsNotYetOverdue() {
-        for (LocalDate due : new LocalDate[] {today, today.plusDays(1), null}) {
+    void refusesALoanThatIsNotYetDue() {
+        for (LocalDate due : new LocalDate[] {today.plusDays(1), null}) {
             when(loans.findLoan(LOAN)).thenReturn(Optional.of(loan("ACTIVE", due)));
-            assertCode(() -> service.present(LOAN, null, Trigger.MANUAL, 9L), "LOAN_NOT_OVERDUE");
+            assertCode(() -> service.present(LOAN, null, Trigger.MANUAL, 9L), "LOAN_NOT_DUE");
         }
         verify(port, never()).presentDebit(any());
+    }
+
+    /** From the due date itself: the due-date gate passes, so the next check (the mandate) is what answers. */
+    @Test
+    void allowsADebitOnTheDueDate() {
+        when(loans.findLoan(LOAN)).thenReturn(Optional.of(loan("ACTIVE", today)));
+        when(mandateService.usableMandateForLoan(LOAN)).thenReturn(Optional.empty());
+        assertCode(() -> service.present(LOAN, null, Trigger.MANUAL, 9L), "NO_USABLE_MANDATE");
     }
 
     @Test

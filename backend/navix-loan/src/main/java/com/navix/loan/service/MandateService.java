@@ -383,7 +383,7 @@ public class MandateService {
             log.info("Bank refused to withdraw below-limit mandate request crn={}; reusing it", m.getCustomerRefNumber());
             return false;
         }
-        m.setStatus(Mandate.Status.AUTHORIZATION_FAILED);
+        m.setStatus(Mandate.Status.REVOKED);
         m.setDigioState("cancelled");
         m.setCancelledAt(Instant.now());
         m.setCancelledBy("system");
@@ -715,7 +715,7 @@ public class MandateService {
         boolean cancelled = port.cancelMandate(m.getDigioMandateId(), m.getUmrn(), m.getIfsc(), "C002");
         boolean neverAuthorised = m.getUmrn() == null || m.getUmrn().isBlank();
         if (!cancelled && withdrawLocally && neverAuthorised) {
-            m.setStatus(Mandate.Status.AUTHORIZATION_FAILED);
+            m.setStatus(Mandate.Status.REVOKED);
             markCancelled(m, "Withdrawn on our side: never authorised, so the bank cannot cancel it");
             mandates.save(m);
             log.info("Mandate attempt withdrawn locally crn={} applicationId={}", m.getCustomerRefNumber(), appId);
@@ -733,7 +733,7 @@ public class MandateService {
         } catch (RuntimeException e) {
             log.warn("Mandate re-read after cancel failed crn={} exception={}", m.getCustomerRefNumber(),
                     e.getClass().getSimpleName());
-            m.setStatus(Mandate.Status.AUTHORIZATION_FAILED);
+            m.setStatus(Mandate.Status.REVOKED);
             m.setDigioState("cancelled");
         }
         markCancelled(m, "C002: stale attempt withdrawn");
@@ -824,7 +824,7 @@ public class MandateService {
         }
         if (m.getStatus() == Mandate.Status.ACTIVE) {
             // Accepted but the bank has not processed it yet. It is dead to us from now.
-            m.setStatus(Mandate.Status.AUTHORIZATION_FAILED);
+            m.setStatus(Mandate.Status.REVOKED);
             m.setDigioState("cancel_requested");
         }
         markCancelled(m, reason.code + ": " + note);
@@ -1014,7 +1014,7 @@ public class MandateService {
             }
             if (active || m.getStatus() == Mandate.Status.PENDING_AUTHORIZATION) {
                 // ACTIVE: accepted but not yet processed by the bank. Pending: withdrawn. Dead to us either way.
-                m.setStatus(Mandate.Status.AUTHORIZATION_FAILED);
+                m.setStatus(Mandate.Status.REVOKED);
                 if (active) {
                     m.setDigioState("cancel_requested");
                 }
@@ -1112,6 +1112,34 @@ public class MandateService {
         return history(appId);
     }
 
+    /**
+     * The scheduled counterpart of {@link #refresh}: re-reads from Digio a bounded batch of attempts whose stored
+     * state may be stale (see {@link MandateRepository#findStaleForRefresh}). Files nothing and moves no money;
+     * it only records what Digio says, exactly as the staff "Re-check with bank" does. Each row is saved even when
+     * nothing changed, so updated_at rotates it to the back of the queue. Returns how many changed status.
+     */
+    public int refreshStale(int limit) {
+        Instant linkExpired = Instant.now().minus(expireInDays, java.time.temporal.ChronoUnit.DAYS);
+        int changed = 0;
+        for (Mandate m : mandates.findStaleForRefresh(Mandate.Status.PENDING_AUTHORIZATION, linkExpired,
+                Mandate.Status.ACTIVE, org.springframework.data.domain.PageRequest.of(0, limit))) {
+            Mandate.Status before = m.getStatus();
+            try {
+                apply(m, port.fetch(m.getDigioMandateId()));
+            } catch (RuntimeException e) {
+                log.warn("Scheduled mandate refresh failed crn={} exception={}", m.getCustomerRefNumber(),
+                        e.getClass().getSimpleName());
+            }
+            m.setUpdatedAt(Instant.now());
+            mandates.save(m);
+            if (m.getStatus() != before) {
+                changed++;
+                log.info("Mandate refreshed crn={} {} -> {}", m.getCustomerRefNumber(), before, m.getStatus());
+            }
+        }
+        return changed;
+    }
+
     private static MandateView toView(Mandate m, boolean overridable, boolean carriedOver) {
         return new MandateView(m.getStatus().name(), m.getUmrn(), m.getBankName(), m.getAccountLast4(),
                 m.getAuthenticatedAt(), m.getRejectReason(), m.getAttemptNo(), overridable, carriedOver,
@@ -1146,7 +1174,7 @@ public class MandateService {
         if (umrn) {
             m.setUmrn(r.umrn()); // keep it for support/reconciliation even when the mandate is dead
         }
-        m.setStatus(revoked(r.state(), r.bankState()) ? Mandate.Status.AUTHORIZATION_FAILED
+        m.setStatus(revoked(r.state(), r.bankState()) ? Mandate.Status.REVOKED
                 : umrn ? Mandate.Status.ACTIVE
                 : mapNoUmrn(r.state(), r.bankState()));
     }
@@ -1156,10 +1184,9 @@ public class MandateService {
      * map to a terminal status. Anything unrecognised (and the unproven {@code complete}) stays pending.
      */
     /**
-     * Revoked or cancelled — terminal whether or not a UMRN was ever issued. Collapsed onto
-     * {@code AUTHORIZATION_FAILED} rather than carrying its own status: borrower- and staff-facing
-     * behaviour is identical (dead, register a new one), and the raw {@code digio_state} /
-     * {@code digio_bank_state} are stored verbatim so support can still read "revoked".
+     * Revoked or cancelled — terminal whether or not a UMRN was ever issued. Its own status, {@code REVOKED}
+     * (it used to fold onto AUTHORIZATION_FAILED, which made a customer revoking at their bank read as a failed
+     * sign-up). Behaviour is unchanged: dead, register a new one. {@code cancelled_at} says whether we did it.
      */
     static boolean revoked(String state, String bankState) {
         String s = state == null ? "" : state.toLowerCase(Locale.ROOT);
@@ -1173,9 +1200,12 @@ public class MandateService {
         if (s.equals("expired")) {
             return Mandate.Status.EXPIRED;
         }
-        if (s.equals("auth_failed") || s.equals("cancelled") || s.equals("revoked")
+        if (revoked(state, bankState)) {
+            return Mandate.Status.REVOKED;
+        }
+        if (s.equals("auth_failed")
                 || b.equals("register_failed") || b.equals("nack_received") || b.equals("reject_spo_bank")
-                || b.equals("transfer_failed") || b.equals("failed") || b.equals("revoked")) {
+                || b.equals("transfer_failed") || b.equals("failed")) {
             return Mandate.Status.AUTHORIZATION_FAILED;
         }
         return Mandate.Status.PENDING_AUTHORIZATION;
@@ -1190,7 +1220,7 @@ public class MandateService {
         }
         String status = switch (m.getStatus()) {
             case ACTIVE -> ApplicationVerificationService.PASS;
-            case AUTHORIZATION_FAILED, EXPIRED -> ApplicationVerificationService.FAIL;
+            case AUTHORIZATION_FAILED, EXPIRED, REVOKED -> ApplicationVerificationService.FAIL;
             default -> ApplicationVerificationService.PENDING;
         };
         return new StepResult(CHECK_TYPE, status, "eMandate " + m.getStatus().name().toLowerCase(Locale.ROOT), d);

@@ -283,8 +283,10 @@ public class DebitService {
         // lives in navix-collections and is not on this module's classpath).
         int dpd = loan.dueDate() == null || !today.isAfter(loan.dueDate()) ? 0
                 : (int) ChronoUnit.DAYS.between(loan.dueDate(), today);
-        if (dpd < 1) {
-            throw new BusinessException("LOAN_NOT_OVERDUE", "This loan is not overdue");
+        // From the due date itself (DPD 0), not only once overdue: collections may pull on the salary day. The
+        // scheduled sweep still presents only at DPD 1/3/5/9, so this widens the manual path alone.
+        if (loan.dueDate() == null || today.isBefore(loan.dueDate())) {
+            throw new BusinessException("LOAN_NOT_DUE", "This loan is not due yet");
         }
         Mandate mandate = mandateService.usableMandateForLoan(loanId)
                 .orElseThrow(() -> new BusinessException("NO_USABLE_MANDATE", "No active mandate for this loan"));
@@ -350,7 +352,7 @@ public class DebitService {
             throw new BusinessException("DEBIT_IN_FLIGHT", "A debit is already in progress for this loan");
         }
         return new Prepared(row, new DebitRequest(mandate.getUmrn(), amount, settle, key,
-                corporateAccountNumber.trim(), NARRATION_TEXT), false);
+                corporateAccountNumber.trim(), NARRATION_TEXT, mandate.getDigioMandateId()), false);
     }
 
     /**

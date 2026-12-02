@@ -39,8 +39,30 @@ class MandateDashboardServiceTest {
     }
 
     @Test
-    void theConsoleStaysCollectionHeadAndAdminOnly() {
-        for (String role : new String[] {"RECOVERY_HEAD", "RECOVERY_EXECUTIVE", "DSA", "BORROWER", "COLLECTION_EXECUTIVE"}) {
+    void anExecutiveSeesOnlyTheCustomersOnTheirOwnCases() {
+        ActorContext.set(new CurrentActor("42", "x", "COLLECTION_EXECUTIVE"));
+        when(jdbc.queryForObject(anyString(), any(SqlParameterSource.class), eq(Long.class))).thenReturn(0L);
+        service.mandates(null, "ALL", 0, 25);
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<SqlParameterSource> params = ArgumentCaptor.forClass(SqlParameterSource.class);
+        org.mockito.Mockito.verify(jdbc).queryForObject(sql.capture(), params.capture(), eq(Long.class));
+        assertThat(sql.getValue()).contains("cc.assigned_officer_id = :me");
+        assertThat(params.getValue().getValue("me")).isEqualTo(42L);
+    }
+
+    @Test
+    void aHeadSeesTheWholeBook() {
+        ActorContext.set(new CurrentActor("5", "x", "COLLECTION_HEAD"));
+        when(jdbc.queryForObject(anyString(), any(SqlParameterSource.class), eq(Long.class))).thenReturn(0L);
+        service.mandates(null, "ALL", 0, 25);
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        org.mockito.Mockito.verify(jdbc).queryForObject(sql.capture(), any(SqlParameterSource.class), eq(Long.class));
+        assertThat(sql.getValue()).doesNotContain(":me");
+    }
+
+    @Test
+    void theConsoleIsClosedToEveryoneWithoutMandateDebit() {
+        for (String role : new String[] {"RECOVERY_HEAD", "RECOVERY_EXECUTIVE", "DSA", "BORROWER", "ACCOUNTANT"}) {
             ActorContext.set(new CurrentActor("5", "x", role));
             assertThatThrownBy(() -> service.mandates(null, "ALL", 0, 25)).isInstanceOf(BusinessException.class);
         }

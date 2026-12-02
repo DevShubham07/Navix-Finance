@@ -9,6 +9,7 @@ import com.navix.loan.entity.MandateDebit.Status;
 import com.navix.loan.entity.MandateDebit.Trigger;
 import com.navix.loan.repository.MandateDebitRepository;
 import com.navix.loan.service.DebitService;
+import com.navix.loan.service.MandateService;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -35,6 +36,7 @@ public class MandateDebitScheduler {
     private static final Logger log = LoggerFactory.getLogger(MandateDebitScheduler.class);
 
     private static final String FLAG = "digio-debit";
+    private static final String MANDATE_FLAG = "digio-mandate";
     private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
     private static final int[] ATTEMPT_DPD = {1, 3, 5, 9};
     /** reconcile holds a DB connection + advisory lock across a provider read; keep a pass bounded. */
@@ -45,10 +47,12 @@ public class MandateDebitScheduler {
     private final LoanDirectory loans;
     private final DpdCalculator dpd;
     private final FeatureFlagService featureFlags;
+    private final MandateService mandateService;
 
     public MandateDebitScheduler(DebitService debitService, MandateDebitRepository debits, LoanDirectory loans,
-                                 DpdCalculator dpd, FeatureFlagService featureFlags) {
+                                 DpdCalculator dpd, FeatureFlagService featureFlags, MandateService mandateService) {
         this.debitService = debitService;
+        this.mandateService = mandateService;
         this.debits = debits;
         this.loans = loans;
         this.dpd = dpd;
@@ -69,6 +73,28 @@ public class MandateDebitScheduler {
         LocalDate today = LocalDate.now(IST);
         reconcileInFlight(today);
         presentDue(today);
+    }
+
+    /**
+     * 15:30 IST: a second look, reconcile only (never presents). A debit settles the day after it is presented and
+     * the bank's answer usually lands after the 10:00 pass, so with one daily pass a bounce sat as "in progress"
+     * until the following morning (three on 2026-12-02). The same
+     * pass re-reads stale mandates from Digio: pending ones whose link has run out and active ones the bank has
+     * not approved yet, so an expired or bank-rejected mandate stops reading as live.
+     */
+    @Scheduled(cron = "${navix.digio.afternoon-cron:0 30 15 * * *}", zone = "Asia/Kolkata")
+    public void afternoon() {
+        if (featureFlags.isEnabled(FLAG, false)) {
+            reconcileInFlight(LocalDate.now(IST));
+        }
+        if (featureFlags.isEnabled(MANDATE_FLAG, false)) {
+            try {
+                int changed = mandateService.refreshStale(RECONCILE_BATCH);
+                log.info("Mandate refresh: {} changed status", changed);
+            } catch (RuntimeException e) {
+                log.warn("Mandate refresh pass failed: {}", e.getMessage());
+            }
+        }
     }
 
     private void reconcileInFlight(LocalDate today) {

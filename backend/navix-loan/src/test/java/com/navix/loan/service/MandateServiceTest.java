@@ -238,6 +238,9 @@ class MandateServiceTest {
         assertThat(MandateService.mapNoUmrn("auth_success", "awaiting_ack")).isEqualTo(Mandate.Status.PENDING_AUTHORIZATION);
         assertThat(MandateService.mapNoUmrn("something_new", "weird")).isEqualTo(Mandate.Status.PENDING_AUTHORIZATION);
         assertThat(MandateService.mapNoUmrn("complete", null)).isEqualTo(Mandate.Status.PENDING_AUTHORIZATION);
+        assertThat(MandateService.mapNoUmrn("Revoked", null)).isEqualTo(Mandate.Status.REVOKED);
+        assertThat(MandateService.mapNoUmrn("partial", "revoked")).isEqualTo(Mandate.Status.REVOKED);
+        assertThat(MandateService.mapNoUmrn("cancelled", null)).isEqualTo(Mandate.Status.REVOKED);
     }
 
     private Mandate active(String last4, long max) {
@@ -346,7 +349,7 @@ class MandateServiceTest {
 
         var r = service.status(1L);
 
-        assertThat(m.getStatus()).isEqualTo(Mandate.Status.AUTHORIZATION_FAILED);
+        assertThat(m.getStatus()).isEqualTo(Mandate.Status.REVOKED);
         assertThat(m.getUmrn()).isEqualTo("UMRN123"); // kept for reconciliation, but it is not usable
         assertThat(r.status()).isEqualTo("FAIL");
     }
@@ -357,7 +360,7 @@ class MandateServiceTest {
         when(port.fetch("DID1")).thenReturn(
                 new MandateResult("DID1", "cancelled", null, "UMRN123", null, null, null, null));
         service.status(1L);
-        assertThat(m.getStatus()).isEqualTo(Mandate.Status.AUTHORIZATION_FAILED);
+        assertThat(m.getStatus()).isEqualTo(Mandate.Status.REVOKED);
     }
 
     /** A revoked mandate must not be reusable, so the next init registers a fresh one. */
@@ -398,7 +401,7 @@ class MandateServiceTest {
         newer.setUmrn("UMRN1");
         // What apply() now writes for a umrn-bearing revoked mandate — not a hand-picked status.
         MandateService.apply(newer, new MandateResult("DID2", "revoked", "revoked", "UMRN1", null, null, null, null));
-        assertThat(newer.getStatus()).isEqualTo(Mandate.Status.AUTHORIZATION_FAILED);
+        assertThat(newer.getStatus()).isEqualTo(Mandate.Status.REVOKED);
         lenient().when(mandates.findFirstByCustomerIdOrderByAttemptNoDesc(4471L)).thenReturn(Optional.of(newer));
 
         assertThat(service.init(1L).status()).isEqualTo("PASS");
@@ -673,7 +676,7 @@ class MandateServiceTest {
 
         service.cancel(1L, 2L, false);
 
-        assertThat(pending.getStatus()).isEqualTo(Mandate.Status.AUTHORIZATION_FAILED);
+        assertThat(pending.getStatus()).isEqualTo(Mandate.Status.REVOKED);
         verify(port).cancelMandate("ENA2", null, "HDFC0001234", "C002");
     }
 
@@ -725,7 +728,7 @@ class MandateServiceTest {
 
         var row = service.cancel(1L, 2L, true);
 
-        assertThat(pending.getStatus()).isEqualTo(Mandate.Status.AUTHORIZATION_FAILED);
+        assertThat(pending.getStatus()).isEqualTo(Mandate.Status.REVOKED);
         assertThat(row.cancelledAt()).isNotNull();
         assertThat(row.cancelReason()).startsWith("Withdrawn on our side");
         verify(port, never()).fetch(any());
@@ -764,7 +767,7 @@ class MandateServiceTest {
 
         var row = service.cancelActive(1L, 1L, MandateService.CancelReason.CUSTOMER_REQUEST, "Asked on call");
 
-        assertThat(active.getStatus()).isEqualTo(Mandate.Status.AUTHORIZATION_FAILED);
+        assertThat(active.getStatus()).isEqualTo(Mandate.Status.REVOKED);
         assertThat(active.getCancelledAt()).isNotNull();
         assertThat(active.getCancelReason()).isEqualTo("C001: Asked on call");
         assertThat(row.cancelledAt()).isNotNull();
@@ -1209,8 +1212,8 @@ class MandateServiceTest {
         assertThat(app.getDisbursalBank()).isEqualTo("Kotak Mahindra Bank");
         assertThat(app.getDisbursalAccountVerified()).isTrue();
         assertThat(List.of(unsupported, pending, active)).allSatisfy(m -> assertThat(m.getCancelledAt()).isNotNull());
-        assertThat(pending.getStatus()).isEqualTo(Mandate.Status.AUTHORIZATION_FAILED);
-        assertThat(active.getStatus()).isEqualTo(Mandate.Status.AUTHORIZATION_FAILED);
+        assertThat(pending.getStatus()).isEqualTo(Mandate.Status.REVOKED);
+        assertThat(active.getStatus()).isEqualTo(Mandate.Status.REVOKED);
         verify(port, never()).cancelMandate(eqStr("ENA3"), any(), any(), any()); // nothing was ever filed
         verify(eventPublisher).publishEvent(any(com.navix.common.notification.event.MandateCancelledEvent.class));
         assertThat(result.outcomes()).hasSize(3);

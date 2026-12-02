@@ -182,15 +182,15 @@ class DigioMandateClientTest {
         // A 500 is NOT transient here: exactly one request is expected, so a retry would fail verify().
         server.expect(requestTo(BASE + "/v3/client/mandate/create_form"))
                 .andRespond(withServerError().contentType(MediaType.APPLICATION_JSON).body("""
-                        {"code":"SYSTEM_ERROR","message":"Not entitled","details":"EX261016211743769WZU"}"""));
+                        {"code":"SYSTEM_ERROR","message":"Not entitled for 123456789012","details":"EX261016211743769WZU"}"""));
 
         assertThatThrownBy(() -> c.register(req(1_000_000L)))
                 .isInstanceOf(BusinessException.class)
                 .satisfies(e -> assertThat(((BusinessException) e).getCode()).isEqualTo("SYSTEM_ERROR"))
-                // Digio echoes request fields in its `message`, so it reaches neither the borrower...
+                // Digio echoes request fields in its `message`, so it never reaches the borrower...
                 .hasMessageNotContaining("Not entitled");
         assertThat(out.getAll()).contains("EX261016211743769WZU");
-        assertThat(out.getAll()).doesNotContain("Not entitled");   // ...nor a log line
+        assertThat(out.getAll()).contains("Not entitled for ####");   // ...and is logged with its digits masked
         assertThat(out.getAll()).doesNotContain("123456789012");
         server.verify();
     }
@@ -216,7 +216,54 @@ class DigioMandateClientTest {
 
     private static final com.navix.common.verification.MandatePort.DebitRequest DEBIT =
             new com.navix.common.verification.MandatePort.DebitRequest("UMRN1", 1_270_000L,
-                    LocalDate.of(2026, 11, 30), "L42-R1", "9999888877776666", "DhanBoost");
+                    LocalDate.of(2026, 11, 30), "L42-R1", "9999888877776666", "DhanBoost", null);
+
+    /** HDFC mandates are registered Monthly; a debit sent "adhoc" against one was refused REQUEST_VALIDATION_FAILED. */
+    @Test
+    void presentDebitMatchesTheMandatesRegisteredFrequency() throws Exception {
+        DigioMandateClient c = client();
+        AtomicReference<String> sent = new AtomicReference<>();
+        server.expect(requestTo(BASE + "/v3/client/mandate/ENA9"))
+                .andRespond(withSuccess("{\"id\":\"ENA9\",\"mandate_details\":{\"frequency\":\"MNTH\"}}",
+                        MediaType.APPLICATION_JSON));
+        server.expect(requestTo(BASE + "/v3/client/nach_debit/scheduled/register"))
+                .andExpect(r -> sent.set(((org.springframework.mock.http.client.MockClientHttpRequest) r).getBodyAsString()))
+                .andRespond(withSuccess("{\"id\":\"NSP1\"}", MediaType.APPLICATION_JSON));
+
+        c.presentDebit(new com.navix.common.verification.MandatePort.DebitRequest("HDFC7033011262047420", 100_000L,
+                LocalDate.of(2026, 12, 3), "DBS1-1", "9999888877776666", "DhanBoost", "ENA9"));
+
+        assertThat(JSON.readTree(sent.get()).path("frequency").asText()).isEqualTo("monthly");
+        server.verify();
+    }
+
+    @Test
+    void presentDebitFallsBackToTheFilingRuleWhenTheMandateCannotBeRead() throws Exception {
+        DigioMandateClient c = client();
+        AtomicReference<String> sent = new AtomicReference<>();
+        server.expect(requestTo(BASE + "/v3/client/mandate/ENA9"))
+                .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators.withServerError());
+        server.expect(requestTo(BASE + "/v3/client/nach_debit/scheduled/register"))
+                .andExpect(r -> sent.set(((org.springframework.mock.http.client.MockClientHttpRequest) r).getBodyAsString()))
+                .andRespond(withSuccess("{\"id\":\"NSP1\"}", MediaType.APPLICATION_JSON));
+
+        c.presentDebit(new com.navix.common.verification.MandatePort.DebitRequest("HDFC7033011262047420", 100_000L,
+                LocalDate.of(2026, 12, 3), "DBS1-1", "9999888877776666", "DhanBoost", "ENA9"));
+
+        assertThat(JSON.readTree(sent.get()).path("frequency").asText()).isEqualTo("monthly");
+        server.verify();
+    }
+
+    @Test
+    void debitFrequencyMapsNpciCodesAndMaskDigitsHidesAccountNumbers() {
+        assertThat(DigioMandateClient.debitFrequency("ADHO")).isEqualTo("adhoc");
+        assertThat(DigioMandateClient.debitFrequency("Monthly")).isEqualTo("monthly");
+        assertThat(DigioMandateClient.debitFrequency("??")).isNull();
+        assertThat(DigioMandateClient.debitFrequency(null)).isNull();
+        assertThat(DigioMandateClient.maskDigits("Invalid account 50100123456789 (AP27)"))
+                .isEqualTo("Invalid account #### (AP27)");
+        assertThat(DigioMandateClient.maskDigits(null)).isNull();
+    }
 
     @Test
     void presentDebitSendsAmountInPaiseAndAdhocFrequency() throws Exception {

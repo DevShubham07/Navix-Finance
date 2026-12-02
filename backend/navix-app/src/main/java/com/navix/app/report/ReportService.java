@@ -805,7 +805,7 @@ public class ReportService {
 
     private static final Map<String, String> MANDATE_LABEL = Map.of("ACTIVE", "Active",
             "PENDING_AUTHORIZATION", "Pending authorisation", "AUTHORIZATION_FAILED", "Failed",
-            "EXPIRED", "Expired", "BANK_UNSUPPORTED", "Bank unsupported");
+            "EXPIRED", "Expired", "BANK_UNSUPPORTED", "Bank unsupported", "REVOKED", "Revoked");
     private static final Map<String, String> DEBIT_LABEL = Map.of("SUCCEEDED", "Succeeded", "FAILED", "Failed",
             "FAILED_TECHNICAL", "Failed (technical)", "SCHEDULED", "Scheduled", "IN_PROGRESS", "In progress",
             "CANCELLED", "Cancelled", "SKIPPED", "Skipped");
@@ -853,7 +853,7 @@ public class ReportService {
             long inflight = ((Number) r.get(17)).longValue();
             String last = (String) r.get(10);
             String fin = ok > 0 ? "Successful"
-                    : cancelled || Set.of("AUTHORIZATION_FAILED", "EXPIRED", "BANK_UNSUPPORTED").contains(reg)
+                    : cancelled || Set.of("AUTHORIZATION_FAILED", "EXPIRED", "BANK_UNSUPPORTED", "REVOKED").contains(reg)
                             || (failed > 0 && inflight == 0) ? "Failed" : "Pending";
             counts[fin.equals("Successful") ? 0 : fin.equals("Pending") ? 1 : 2]++;
             String why = last != null && last.startsWith("FAILED")

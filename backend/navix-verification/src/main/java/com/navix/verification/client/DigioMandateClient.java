@@ -13,6 +13,7 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -123,7 +124,7 @@ public class DigioMandateClient implements MandatePort {
         ObjectNode body = JSON.createObjectNode();
         body.put("umrn", r.umrn());
         body.put("corporate_account_number", r.corporateAccountNumber());
-        body.put("frequency", "adhoc");   // lowercase on the debit API, unlike registration
+        body.put("frequency", debitFrequencyFor(r));   // lowercase on the debit API, unlike registration
         body.put("payment_count", 1);
         // amount_in_paise is int32; exact conversion throws rather than silently wrapping a huge amount.
         body.put("amount_in_paise", Math.toIntExact(r.amountPaise()));
@@ -284,17 +285,20 @@ public class DigioMandateClient implements MandatePort {
     private static BusinessException classify(String op, RestClientResponseException e) {
         String code = null;
         String details = null;
+        String message = null;
         try {
             JsonNode b = JSON.readTree(e.getResponseBodyAsByteArray());
             code = text(b.path("code"));
             details = text(b.path("details"));
+            message = text(b.path("message"));
         } catch (Exception ignored) {
             // non-JSON body (a proxy error page): fall through to the status-based code
         }
         // Digio's `message` echoes request fields back in a business error, so it can carry the borrower's
-        // account number — it goes neither to a log line nor to the screen. `code` and `details` (the
-        // exception id Digio support needs, and the only handle on a SYSTEM_ERROR) are safe and enough.
-        log.warn("Digio {} failed: http={} code={} details={}", op, e.getStatusCode().value(), code, details);
+        // account number: it never reaches the screen, and it is logged only with every run of 4+ digits masked.
+        // Without it a REQUEST_VALIDATION_FAILED says nothing (three HDFC debits failed blind, Nov 2026).
+        log.warn("Digio {} failed: http={} code={} details={} message={}", op, e.getStatusCode().value(), code,
+                details, maskDigits(message));
         return new BusinessException(code != null ? code : "DIGIO_HTTP_" + e.getStatusCode().value(),
                 op.startsWith("debit_") ? "We could not complete the debit request. Please check the case and try again."
                         : op.endsWith("_cancel") ? "We could not cancel the mandate. Please try again."
@@ -304,11 +308,58 @@ public class DigioMandateClient implements MandatePort {
     /**
      * HDFC rejects an L001 mandate filed as Adhoc with {@code AP27 Invalid mandate frequency}, rejected by BANK
      * (docs/digio/13-live-verification-log.md section 14); every other bank has registered Adhoc fine.
-     * ponytail: a one-bank list; widen it if another bank answers AP27. The debit call still sends "adhoc" —
-     * confirm with Digio what a Monthly mandate's debits and DPD retries need before enabling digio-debit.
+     * ponytail: a one-bank list; widen it if another bank answers AP27. A debit must match the frequency the
+     * mandate was registered with, see {@link #debitFrequencyFor}.
      */
     static String registrationFrequency(String ifsc) {
         return ifsc != null && ifsc.regionMatches(true, 0, "HDFC", 0, 4) ? "Monthly" : "Adhoc";
+    }
+
+    /**
+     * The debit plan's frequency, matched to the mandate's. Every debit on an HDFC mandate (registered Monthly)
+     * sent "adhoc" and Digio refused it with REQUEST_VALIDATION_FAILED. Read the mandate back for the frequency it
+     * was actually registered with (an HDFC mandate from before the Monthly fix is Adhoc); if that read fails, fall
+     * back to the rule it was filed under — a UMRN starts with the destination bank's IFSC prefix.
+     */
+    private String debitFrequencyFor(DebitRequest r) {
+        if (r.digioMandateId() != null && !r.digioMandateId().isBlank()) {
+            try {
+                String registered = debitFrequency(text(call("fetch",
+                        http.get().uri("/v3/client/mandate/{id}", r.digioMandateId())).path("mandate_details").path("frequency")));
+                if (registered != null) {
+                    return registered;
+                }
+            } catch (RuntimeException e) {
+                log.warn("Mandate frequency read failed mandateId={} exception={}; using the filing rule",
+                        r.digioMandateId(), e.getClass().getSimpleName());
+            }
+        }
+        return registrationFrequency(r.umrn()).toLowerCase(Locale.ROOT);
+    }
+
+    /** Mandate frequency as Digio reads it back (NPCI 4-letter, or a word) to the debit API's lowercase word. */
+    static String debitFrequency(String mandateFrequency) {
+        if (mandateFrequency == null || mandateFrequency.isBlank()) {
+            return null;
+        }
+        String f = mandateFrequency.trim().toUpperCase(Locale.ROOT);
+        return switch (f) {
+            case "ADHO", "ADHOC", "AS PRESENTED", "AS_PRESENTED" -> "adhoc";
+            case "MNTH", "MONTHLY" -> "monthly";
+            case "WEEK", "WEEKLY" -> "weekly";
+            case "DAIL", "DAILY" -> "daily";
+            case "QURT", "QUARTERLY" -> "quarterly";
+            case "BIMN", "BIMONTHLY" -> "bimonthly";
+            case "MIAN", "SEMIANNUALLY", "HALF YEARLY" -> "semiannually";
+            case "YEAR", "YEARLY" -> "yearly";
+            case "INDA", "INTRADAY" -> "intraday";
+            default -> null;
+        };
+    }
+
+    /** Every run of 4+ digits (an account number, a mobile) becomes "####"; short codes like AP27 survive. */
+    static String maskDigits(String s) {
+        return s == null ? null : s.replaceAll("\\d{4,}", "####");
     }
 
     /** Digio rejects apostrophes and hyphens (and caps at 40); the name should still resemble the bank's. */

@@ -23,6 +23,7 @@ const STATUS_LABEL: Record<string, string> = {
   AUTHORIZATION_FAILED: "Authorisation failed",
   EXPIRED: "Expired",
   BANK_UNSUPPORTED: "Bank does not support online mandates",
+  REVOKED: "Revoked by customer/bank",
 };
 
 /** Badge tone per mandate state — the status is the first thing staff need, so it leads the card. */
@@ -32,6 +33,7 @@ const STATUS_TONE: Record<string, "success" | "warning" | "error" | "neutral"> =
   AUTHORIZATION_FAILED: "error",
   EXPIRED: "error",
   BANK_UNSUPPORTED: "warning",
+  REVOKED: "error",
 };
 
 const inr2 = (paise: number) =>
@@ -834,7 +836,7 @@ export function MandateTab({
   const inForce = attemptsQ.data?.find((a) => a.reusable);
   const dc = caseQ.data;
   const outstanding = dc?.loan?.outstandingPaise ?? null;
-  const showDebit = debitEnabled && mayDebit && m.status === "ACTIVE" && !!m.accountLast4 && dc != null && outstanding != null && outstanding > 0 && dc.dpd >= 1;
+  const showDebit = debitEnabled && mayDebit && m.status === "ACTIVE" && !!m.accountLast4 && dc != null && outstanding != null && outstanding > 0 && dc.loan != null && !dc.loan.preDue; // from the due date on (LOAN_NOT_DUE before)
   const amountPaise = parseRupeesToPaise(amountText);
   const amountError =
     amountText.trim() === "" ? null

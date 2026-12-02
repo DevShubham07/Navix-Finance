@@ -2260,7 +2260,7 @@ export interface MandateCeilingView {
 export type MandateCancelReason = "CUSTOMER_REQUEST" | "CORPORATE_REQUEST";
 
 export interface MandateView {
-  status: "PENDING_AUTHORIZATION" | "ACTIVE" | "AUTHORIZATION_FAILED" | "EXPIRED" | "BANK_UNSUPPORTED";
+  status: "PENDING_AUTHORIZATION" | "ACTIVE" | "AUTHORIZATION_FAILED" | "EXPIRED" | "BANK_UNSUPPORTED" | "REVOKED";
   umrn: string | null;
   bankName: string | null;
   accountLast4: string | null;

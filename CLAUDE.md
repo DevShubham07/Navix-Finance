@@ -134,7 +134,7 @@ backend/                       Spring Boot, Maven multi-module (com.navix)
   navix-onboarding/, navix-kyc/ legacy; their routes are denyAll in SecurityConfig — do not build on them
   navix-app/                   ★ the only bootable module: auth, SecurityConfig, JwtAuthFilter, schedulers,
                                dashboard, reports, search, skip trace, BSA, provider workbench, Flyway
-    src/main/resources/db/migration/   V1..V115 (the real schema)
+    src/main/resources/db/migration/   V1..V116 (the real schema)
   (navix-disbursement/ is a dead directory — only a stale target/, not in the pom)
 frontend/src/
   app/(marketing)/             public site — raw-HTML pages from _content/*.ts + marketing-scripts.tsx
@@ -308,8 +308,16 @@ Communication → "Messages sent" lists every message sent to the customer with 
 and downloads the exact file an e-mail carried (`GET /api/customers/{id}/sent-messages`).
 
 **NACH debit (`digio-debit`, off).** `MandateDebitScheduler` presents at **DPD 1, 3, 5, 9** (10:00
-IST); collections staff can present manually (`POST /api/collections/loans/{loanId}/debit`,
-`mandate:debit`, executives only on their own cases). Double-debit guards: `uq_mandate_debit_in_flight`
+IST); collections staff can present manually **from the due date on** (`LOAN_NOT_DUE` before;
+`POST /api/collections/loans/{loanId}/debit`, `mandate:debit`, executives only on their own cases) — the
+"Debit now" panel of the Mandate tab, reached from the **Mandates & debits** page, which Collection Head,
+Collection Executive (own cases only, `MandateDashboardService.scoped`) and ADMIN can open. The debit's
+`frequency` is read from the mandate at Digio (`DigioMandateClient.debitFrequencyFor`; HDFC mandates are filed
+Monthly and an `adhoc` debit on them is refused), falling back to the UMRN-prefix filing rule. A second,
+**reconcile-only pass at 15:30 IST** (`afternoon()`) also re-reads up to 50 stale mandates from Digio
+(`MandateService.refreshStale`: pending past `expire-in-days`, ACTIVE not yet `register_success`; gated by
+`digio-mandate`). A mandate revoked/cancelled at the bank or by us is `REVOKED` (V116; `cancelled_at` = we did
+it). Digio's error `message` is logged with digit runs masked. Double-debit guards: `uq_mandate_debit_in_flight`
 (V84) + an advisory lock; caps 4 attempts per loan, 3 presentations per row. Outcomes come from a
 **polling** reconcile pass (50 rows/run) — **there is no Digio webhook receiver**. Re-presentation
 uses a terminal **denylist** (`DebitService.TERMINAL_MARKERS`, matched on code and reason): an
@@ -592,7 +600,7 @@ capped at 27 days + 5 penalty days (₹1,000) → ₹13,700. Prepaid on 2026-06-
 
 ## 10. Data model & migrations
 
-Flyway migrations live in **`backend/navix-app/src/main/resources/db/migration/`** — **V1..V115**,
+Flyway migrations live in **`backend/navix-app/src/main/resources/db/migration/`** — **V1..V116**,
 contiguous, applied on boot. Each file's header comment explains *why*; the index is
 [`docs/MIGRATIONS.md`](docs/MIGRATIONS.md).
 
@@ -643,7 +651,7 @@ contiguous, applied on boot. Each file's header comment explains *why*; the inde
 - **Ports, not providers.** Identity/bureau/penny-drop/DigiLocker go through `VerificationPort`;
   eSign through `EsignPort`; mandates through `MandatePort`.
 - **Schedulers are single-instance** (no distributed lock): payment reminders 09:00 **server time (UTC — 14:30 IST; the cron has no zone)**, employment retry
-  hourly :30, provider health hourly :15, NACH debit sweep 10:00 IST, NOC sweep 11:00 IST, PayU
+  hourly :30, provider health hourly :15, NACH debit sweep 10:00 IST + reconcile/mandate refresh 15:30 IST, NOC sweep 11:00 IST, PayU
   reconcile every 5 min, provider-history purge 02:15.
 - **Feature flags** live in `feature_flag`, are changed by SQL **except** the ADMIN-flippable ones, and
   are read uncached via `FeatureFlagService.isEnabled(key, defaultWhenMissing)`. ADMIN can flip

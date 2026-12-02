@@ -30,8 +30,9 @@ import org.springframework.stereotype.Service;
  * against customers that hold a mandate, never the whole book. Nothing here joins {@code customer_profile}
  * across all customers.
  *
- * <p>Authorisation is an ALLOWLIST on the real JWT role — COLLECTION_HEAD and ADMIN, the same pair as the
- * Loans and refund registers — so DSA and every other role is refused by omission (CLAUDE.md section 7).
+ * <p>Authorisation is an ALLOWLIST on the real JWT role — COLLECTION_HEAD, ADMIN and COLLECTION_EXECUTIVE (the
+ * {@code mandate:debit} holders) — so DSA, the recovery agency and every other role is refused by omission
+ * (CLAUDE.md section 7). An executive sees only the customers and loans on collection cases assigned to them.
  * Nothing here writes: every action goes through the existing per-application/collections endpoints, which
  * keep their own guards.
  */
@@ -39,7 +40,12 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class MandateDashboardService {
 
-    private static final Set<String> ALLOWED = Set.of("COLLECTION_HEAD", "ADMIN");
+    private static final Set<String> ALLOWED = Set.of("COLLECTION_HEAD", "ADMIN", "COLLECTION_EXECUTIVE");
+    /** An executive's book: mandates of customers / debits on loans whose collection case they hold. */
+    private static final String MANDATE_SCOPE = " and m.customer_id in (select la.customer_id from loan_application la"
+            + " join collection_case cc on cc.loan_id = la.loan_id where cc.assigned_officer_id = :me)";
+    private static final String DEBIT_SCOPE =
+            " and d.loan_id in (select cc.loan_id from collection_case cc where cc.assigned_officer_id = :me)";
     private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
     private static final int MAX_PAGE_SIZE = 100;
     static final int SERIES_DAYS = 30;
@@ -88,18 +94,18 @@ public class MandateDashboardService {
     // ---- summary -----------------------------------------------------------------------------------
 
     public Summary summary() {
-        requireAllowed();
+        MapSqlParameterSource sp = scoped(new MapSqlParameterSource());
+        boolean own = sp.hasValue("me");
         Map<String, Object> m = jdbc.queryForMap("""
                 select count(*) total,
                   count(*) filter (where status = 'ACTIVE' and cancelled_at is null) active,
                   count(distinct customer_id) filter (where status = 'ACTIVE' and cancelled_at is null) customers,
                   coalesce(sum(maximum_amount_paise) filter (where status = 'ACTIVE' and cancelled_at is null), 0) active_limit,
                   count(*) filter (where status = 'PENDING_AUTHORIZATION' and cancelled_at is null) pending,
-                  count(*) filter (where status in ('AUTHORIZATION_FAILED', 'EXPIRED') and cancelled_at is null) failed,
+                  count(*) filter (where status in ('AUTHORIZATION_FAILED', 'EXPIRED', 'REVOKED') and cancelled_at is null) failed,
                   count(*) filter (where cancelled_at is not null) cancelled,
                   count(*) filter (where status = 'BANK_UNSUPPORTED' and cancelled_at is null) unsupported
-                from mandate
-                """, Map.of());
+                from mandate m where 1 = 1""" + (own ? MANDATE_SCOPE : ""), sp);
         Map<String, Object> d = jdbc.queryForMap("""
                 select count(*) total,
                   count(*) filter (where status = 'SUCCEEDED') ok,
@@ -109,8 +115,7 @@ public class MandateDashboardService {
                   coalesce(sum(amount_paise) filter (where status in ('SCHEDULED', 'IN_PROGRESS')), 0) inflight_amount,
                   count(*) filter (where status = 'CANCELLED') cancelled,
                   coalesce(sum(amount_paise) filter (where overpayment), 0) refunds
-                from mandate_debit
-                """, Map.of());
+                from mandate_debit d where 1 = 1""" + (own ? DEBIT_SCOPE : ""), sp);
         // Money collected per day: the settlement date (when the bank moved it), else the day we learned of it.
         LocalDate today = LocalDate.now(IST);
         LocalDate from = today.minusDays(SERIES_DAYS - 1L);
@@ -121,11 +126,10 @@ public class MandateDashboardService {
         jdbc.query("""
                 select coalesce(settlement_date, (updated_at at time zone 'Asia/Kolkata')::date) as day,
                        sum(amount_paise) amt, count(*) n
-                from mandate_debit
+                from mandate_debit d
                 where status = 'SUCCEEDED'
                   and coalesce(settlement_date, (updated_at at time zone 'Asia/Kolkata')::date) between :from and :to
-                group by 1
-                """, new MapSqlParameterSource("from", from).addValue("to", today), rs -> {
+                """ + (own ? DEBIT_SCOPE : "") + " group by 1", sp.addValue("from", from).addValue("to", today), rs -> {
             LocalDate day = rs.getDate("day").toLocalDate();
             byDay.put(day, new DayPoint(day, rs.getLong("amt"), rs.getLong("n")));
         });
@@ -142,11 +146,11 @@ public class MandateDashboardService {
      * BANK_UNSUPPORTED, ACTIVE_LAST_DEBIT_FAILED. {@code q}: name, mobile, UMRN, bank, customer id, application id or mandate id.
      */
     public MandatePage mandates(String q, String status, int page, int size) {
-        requireAllowed();
+        MapSqlParameterSource p = scoped(new MapSqlParameterSource());
         int sz = pageSize(size);
         int pg = Math.max(page, 0);
-        MapSqlParameterSource p = new MapSqlParameterSource();
-        StringBuilder where = new StringBuilder(" where 1 = 1").append(mandateStatusClause(status));
+        StringBuilder where = new StringBuilder(" where 1 = 1").append(mandateStatusClause(status))
+                .append(p.hasValue("me") ? MANDATE_SCOPE : "");
         Search s = search(q, p);
         if (s != null) {
             where.append(" and (lower(coalesce(m.umrn, '')) like :like or lower(coalesce(m.bank_name, '')) like :like");
@@ -217,9 +221,9 @@ public class MandateDashboardService {
 
     /** Every debit presented against one mandate (its UMRN), newest first. */
     public List<DebitRow> debitsForMandate(Long mandateId) {
-        requireAllowed();
-        return withPeople(jdbc.query(DEBIT_SELECT + " where d.mandate_id = :mandateId order by d.id desc",
-                new MapSqlParameterSource("mandateId", mandateId), MandateDashboardService::debitRow));
+        MapSqlParameterSource p = scoped(new MapSqlParameterSource("mandateId", mandateId));
+        return withPeople(jdbc.query(DEBIT_SELECT + " where d.mandate_id = :mandateId"
+                + (p.hasValue("me") ? DEBIT_SCOPE : "") + " order by d.id desc", p, MandateDashboardService::debitRow));
     }
 
     /**
@@ -230,11 +234,10 @@ public class MandateDashboardService {
      */
     public DebitPage debits(String q, String status, String trigger, Long actorId, LocalDate from, LocalDate to,
                             int page, int size) {
-        requireAllowed();
+        MapSqlParameterSource p = scoped(new MapSqlParameterSource());
         int sz = pageSize(size);
         int pg = Math.max(page, 0);
-        MapSqlParameterSource p = new MapSqlParameterSource();
-        StringBuilder where = new StringBuilder(" where 1 = 1");
+        StringBuilder where = new StringBuilder(" where 1 = 1").append(p.hasValue("me") ? DEBIT_SCOPE : "");
         switch (upper(status)) {
             case "SUCCEEDED" -> where.append(" and d.status = 'SUCCEEDED'");
             case "FAILED" -> where.append(" and d.status in ('FAILED', 'FAILED_TECHNICAL')");
@@ -282,12 +285,11 @@ public class MandateDashboardService {
 
     /** Staff who have presented at least one debit — the "presented by" filter. */
     public List<Actor> actors() {
-        requireAllowed();
+        MapSqlParameterSource p = scoped(new MapSqlParameterSource());
         return jdbc.query("""
                 select s.id, s.name, s.role from staff_user s
-                where s.id in (select distinct actor_id from mandate_debit where actor_id is not null)
-                order by s.name
-                """, Map.of(), (rs, i) -> new Actor(rs.getLong("id"), rs.getString("name"), rs.getString("role")));
+                where s.id in (select distinct d.actor_id from mandate_debit d where d.actor_id is not null"""
+                + (p.hasValue("me") ? DEBIT_SCOPE : "") + ") order by s.name", p, (rs, i) -> new Actor(rs.getLong("id"), rs.getString("name"), rs.getString("role")));
     }
 
     // ---- helpers -----------------------------------------------------------------------------------
@@ -409,7 +411,9 @@ public class MandateDashboardService {
         return switch (upper(status)) {
             case "ACTIVE" -> " and m.status = 'ACTIVE' and m.cancelled_at is null";
             case "PENDING" -> " and m.status = 'PENDING_AUTHORIZATION' and m.cancelled_at is null";
-            case "FAILED" -> " and m.status in ('AUTHORIZATION_FAILED', 'EXPIRED') and m.cancelled_at is null";
+            case "FAILED" -> " and m.status in ('AUTHORIZATION_FAILED', 'EXPIRED', 'REVOKED') and m.cancelled_at is null";
+            // Revoked by the customer or the bank (a staff cancel sets cancelled_at and is CANCELLED instead).
+            case "REVOKED" -> " and m.status = 'REVOKED' and m.cancelled_at is null";
             case "CANCELLED" -> " and m.cancelled_at is not null";
             case "BANK_UNSUPPORTED" -> " and m.status = 'BANK_UNSUPPORTED'";
             // Registered fine, but the newest debit against it failed (indexed on mandate_debit.mandate_id).
@@ -424,8 +428,19 @@ public class MandateDashboardService {
         CurrentActor actor = ActorContext.get();
         String role = actor == null ? null : actor.role();
         if (role == null || !ALLOWED.contains(role)) {
-            throw new BusinessException("FORBIDDEN_ROLE", "This action requires role COLLECTION_HEAD or ADMIN");
+            throw new BusinessException("FORBIDDEN_ROLE",
+                    "This action requires role COLLECTION_HEAD, COLLECTION_EXECUTIVE or ADMIN");
         }
+    }
+
+    /** Authorises the caller and, for a Collection Executive, binds {@code :me} (their staff id) to scope the book. */
+    private static MapSqlParameterSource scoped(MapSqlParameterSource p) {
+        requireAllowed();
+        CurrentActor actor = ActorContext.get();
+        if ("COLLECTION_EXECUTIVE".equals(actor.role())) {
+            p.addValue("me", Long.parseLong(actor.id()));
+        }
+        return p;
     }
 
     private static String upper(String s) {

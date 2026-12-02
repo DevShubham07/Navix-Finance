@@ -14,7 +14,7 @@ const TABS = [
 ] as const;
 
 /**
- * Mandates & debits (COLLECTION_HEAD / ADMIN). Read-only lists; every action — check status, cancel a
+ * Mandates & debits (COLLECTION_HEAD / ADMIN; a COLLECTION_EXECUTIVE sees only their own cases). Read-only lists; every action — check status, cancel a
  * debit, cancel or re-invite a mandate, debit now, the limit override — opens the customer's existing
  * Mandate tab, so the rules and permissions are the same ones staff already use there.
  */

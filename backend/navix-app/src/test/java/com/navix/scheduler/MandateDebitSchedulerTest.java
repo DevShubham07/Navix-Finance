@@ -1,6 +1,7 @@
 package com.navix.scheduler;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
@@ -38,6 +39,7 @@ class MandateDebitSchedulerTest {
     @Mock MandateDebitRepository debits;
     @Mock LoanDirectory loans;
     @Mock FeatureFlagService flags;
+    @Mock com.navix.loan.service.MandateService mandateService;
 
     MandateDebitScheduler sweep;
 
@@ -47,7 +49,7 @@ class MandateDebitSchedulerTest {
         when(debits.findFirstByLoanIdOrderByAttemptNoDesc(anyLong())).thenReturn(Optional.empty());
         when(debitService.configured()).thenReturn(true);
         org.mockito.Mockito.lenient().when(debitService.hasUsableMandate(anyLong())).thenReturn(true);
-        sweep = new MandateDebitScheduler(debitService, debits, loans, new DpdCalculator(), flags);
+        sweep = new MandateDebitScheduler(debitService, debits, loans, new DpdCalculator(), flags, mandateService);
     }
 
     private LoanSummary loan(long id, int dpd) {
@@ -64,6 +66,28 @@ class MandateDebitSchedulerTest {
         d.setFailureCode(code);
         d.setSettlementDate(settle);
         return d;
+    }
+
+    /** The 15:30 pass reconciles and refreshes stale mandates, but never presents a new debit. */
+    @Test
+    void afternoonPassReconcilesAndRefreshesButNeverPresents() {
+        MandateDebit inFlight = debit(5L, 1L, 1, Status.IN_PROGRESS, null, LocalDate.now(IST));
+        when(debits.findDueForReconcile(any(), any(), any())).thenReturn(List.of(inFlight));
+        when(flags.isEnabled("digio-mandate", false)).thenReturn(true);
+        when(loans.listCollectible(any())).thenReturn(List.of(loan(1, 3)));
+
+        sweep.afternoon();
+
+        verify(debitService).reconcile(5L);
+        verify(mandateService).refreshStale(50);
+        verify(debitService, never()).present(anyLong(), any(), any(), any());
+    }
+
+    @Test
+    void afternoonPassSkipsTheMandateRefreshWhenMandatesAreOff() {
+        when(flags.isEnabled("digio-mandate", false)).thenReturn(false);
+        sweep.afternoon();
+        verify(mandateService, never()).refreshStale(anyInt());
     }
 
     @Test

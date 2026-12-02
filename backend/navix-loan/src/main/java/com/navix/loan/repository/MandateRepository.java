@@ -30,6 +30,18 @@ public interface MandateRepository extends JpaRepository<Mandate, Long> {
 
     Optional<Mandate> findByCustomerRefNumber(String customerRefNumber);
 
+    /**
+     * Rows whose stored state may be stale, least-recently-refreshed first: a pending attempt whose authorisation
+     * link has run out (Digio expires it, but nothing re-read it until a borrower or staffer came back), and an
+     * ACTIVE one the destination bank has not approved yet (a Kotak mandate sat at {@code ack_received} for a
+     * month and every debit on it was refused). Never a cancelled row.
+     */
+    @Query("select m from Mandate m where m.cancelledAt is null and ((m.status = ?1 and m.createdAt < ?2)"
+            + " or (m.status = ?3 and (m.digioBankState is null or m.digioBankState <> 'register_success')))"
+            + " order by coalesce(m.updatedAt, m.createdAt), m.id")
+    java.util.List<Mandate> findStaleForRefresh(Mandate.Status pending, java.time.Instant pendingCreatedBefore,
+                                                Mandate.Status active, org.springframework.data.domain.Pageable page);
+
     Optional<Mandate> findByDigioMandateId(String digioMandateId);
 
     /**

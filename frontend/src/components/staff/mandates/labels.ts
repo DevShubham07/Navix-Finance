@@ -8,6 +8,7 @@ export const MANDATE_STATUS: Record<string, { label: string; tone: BadgeVariant 
   EXPIRED: { label: "Expired", tone: "error" },
   CANCELLED: { label: "Cancelled", tone: "neutral" },
   BANK_UNSUPPORTED: { label: "Bank not supported", tone: "warning" },
+  REVOKED: { label: "Revoked by customer/bank", tone: "error" },
 };
 
 export const DEBIT_STATUS: Record<string, { label: string; tone: BadgeVariant }> = {
@@ -29,7 +30,7 @@ export function enachGroup(status: string | null | undefined): string {
   if (!status) return "NONE";
   if (status === "ACTIVE") return "ACTIVE";
   if (status === "PENDING_AUTHORIZATION") return "PENDING";
-  return "FAILED"; // AUTHORIZATION_FAILED, EXPIRED, BANK_UNSUPPORTED, CANCELLED
+  return "FAILED"; // AUTHORIZATION_FAILED, EXPIRED, BANK_UNSUPPORTED, REVOKED, CANCELLED
 }
 
 /** Who presented a debit: the staffer for a manual one, the sweep for a scheduled one. */

@@ -199,7 +199,7 @@ export const NAV: NavGroup[] = [
       // Every eMandate and NACH debit across the book. loan:register is exactly COLLECTION_HEAD + ADMIN — the
       // same pair the backend allowlists (MandateDashboardService). Not flag-gated: debits already taken stay
       // auditable with digio-debit off.
-      { label: "Mandates & debits", href: "/staff/collections/mandates", Icon: Repeat, perm: "loan:register" },
+      { label: "Mandates & debits", href: "/staff/collections/mandates", Icon: Repeat, perm: "mandate:debit" },
       // Collection Executive can see settlements they proposed; approve stays PermissionGate-gated.
       // collections:overview lets the Admin working role read every settlement across the book
       // ("Total settlements") — read-only there; deciding still needs the Collection Head role.

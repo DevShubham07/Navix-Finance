@@ -75,7 +75,7 @@ export function DebitTable({
                       <DebitDetail d={d} />
                       {onOpenActions && d.applicationId != null && (
                         <button type="button" className="btn btn-sm mt-2" onClick={() => onOpenActions(d)}>
-                          Open mandate actions (check status, cancel debit…)
+                          Debit now / mandate actions (check status, cancel debit…)
                         </button>
                       )}
                     </td>

@@ -24,7 +24,8 @@ import lombok.Setter;
 @NoArgsConstructor
 public class Mandate extends BaseAuditEntity {
 
-    public enum Status { PENDING_AUTHORIZATION, ACTIVE, AUTHORIZATION_FAILED, EXPIRED, BANK_UNSUPPORTED }
+    /** REVOKED (V116): revoked or cancelled, by the customer at their bank or by us (then cancelled_at is set). */
+    public enum Status { PENDING_AUTHORIZATION, ACTIVE, AUTHORIZATION_FAILED, EXPIRED, BANK_UNSUPPORTED, REVOKED }
 
     @Column(name = "customer_id", nullable = false)
     private Long customerId;

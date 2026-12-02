@@ -88,7 +88,7 @@ public class CollectionsWorklistQuery {
                        -- Newest mandate of the customer, grouped for the eNACH filter. Only evaluated when a
                        -- request filters on it (ix_mandate_customer); the recovery agency filter is dropped.
                        coalesce((select case when mm.cancelled_at is not null
-                                              or mm.status in ('AUTHORIZATION_FAILED', 'EXPIRED', 'BANK_UNSUPPORTED') then 'FAILED'
+                                              or mm.status in ('AUTHORIZATION_FAILED', 'EXPIRED', 'BANK_UNSUPPORTED', 'REVOKED') then 'FAILED'
                                              when mm.status = 'ACTIVE' then 'ACTIVE' else 'PENDING' end
                                  from mandate mm where mm.customer_id = l.customer_id
                                  order by mm.id desc fetch first 1 row only), 'NONE') as enach_status
