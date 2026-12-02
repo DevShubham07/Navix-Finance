@@ -153,6 +153,14 @@ export const NAV: NavGroup[] = [
       },
       { label: "All applications", href: "/staff/admin/all-applications", Icon: Files, perm: "staff:manage" },
       { label: "Rejections", href: "/staff/admin/rejections", Icon: Ban, perm: "staff:manage" },
+      {
+        label: "Account Aggregator",
+        href: "/staff/account-aggregator",
+        Icon: Landmark,
+        // Mirrors AccountAggregatorService.STAFF_ROLES; the recovery agency holds collections:* but is refused.
+        perm: ["kyc:approve", "loan:approve", "collections:manage", "collections:interact"],
+        hideFor: ["RECOVERY_HEAD", "RECOVERY_EXECUTIVE"],
+      },
       { label: "Onboarding waitlist", href: "/staff/admin/waitlist", Icon: Users, perm: "waitlist:view" },
       { label: "Blocklist", href: "/staff/admin/blocklist", Icon: Ban, perm: "staff:manage" },
       { label: "Customer messages", href: "/staff/admin/messages", Icon: MessageSquare, perm: "message:send" },

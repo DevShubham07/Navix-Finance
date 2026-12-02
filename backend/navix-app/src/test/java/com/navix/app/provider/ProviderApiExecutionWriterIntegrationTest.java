@@ -154,14 +154,14 @@ class ProviderApiExecutionWriterIntegrationTest {
         ProviderCallContext.clear();
 
         // No filters at all -> everything is visible.
-        assertThat(repository.search(null, null, null, null, null, null, null, PageRequest.of(0, 50))
+        assertThat(repository.search(null, null, null, null, null, null, null, null, PageRequest.of(0, 50))
                 .getTotalElements()).isGreaterThanOrEqualTo(2);
 
-        assertThat(repository.search(null, null, null, null, 501L, null, null, PageRequest.of(0, 50))
+        assertThat(repository.search(null, null, null, null, 501L, null, null, null, PageRequest.of(0, 50))
                 .getContent()).singleElement()
                 .satisfies(r -> assertThat(r.getOperation()).isEqualTo("BUREAU"));
 
-        assertThat(repository.search("SIGNZY", "PAN", "FAILED", ProviderCallContext.LIVE, 502L,
+        assertThat(repository.search("SIGNZY", "PAN", "FAILED", ProviderCallContext.LIVE, 502L, null,
                 Instant.now().minus(1, ChronoUnit.HOURS), Instant.now().plus(1, ChronoUnit.HOURS),
                 PageRequest.of(0, 50)).getContent()).singleElement()
                 .satisfies(r -> {
@@ -170,7 +170,10 @@ class ProviderApiExecutionWriterIntegrationTest {
                 });
 
         // A filter that matches nothing must return nothing rather than everything.
-        assertThat(repository.search("SIGNZY", "PAN", "SUCCESS", null, 502L, null, null,
+        assertThat(repository.search("SIGNZY", "PAN", "SUCCESS", null, 502L, null, null, null,
+                PageRequest.of(0, 50)).getContent()).isEmpty();
+        // A customer with no applications owns no calls (the customer filter resolves through loan_application).
+        assertThat(repository.search(null, null, null, null, null, -1L, null, null,
                 PageRequest.of(0, 50)).getContent()).isEmpty();
     }
 }

@@ -34,12 +34,13 @@ public class ProviderApiWorkbenchController {
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String source,
             @RequestParam(required = false) Long applicationId,
+            @RequestParam(required = false) Long customerId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "25") int size) {
         return ApiResponse.ok(service.history(
-                new ProviderApiWorkbenchService.HistoryQuery(provider, operation, status, source, applicationId, from, to),
+                new ProviderApiWorkbenchService.HistoryQuery(provider, operation, status, source, applicationId, customerId, from, to),
                 page, size));
     }
 

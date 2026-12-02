@@ -25,6 +25,7 @@ import { SanctionTab } from "@/components/staff/customer-360/sanction-tab";
 import { DisbursalTab } from "@/components/staff/customer-360/disbursal-tab";
 import { DocumentsTab as DocumentsCardsTab } from "@/components/staff/customer-360/documents-tab";
 import { BankingTab } from "@/components/staff/customer-360/banking-tab";
+import { AccountAggregatorTab } from "@/components/staff/customer-360/account-aggregator-tab";
 import { JourneyTab } from "@/components/staff/customer-360/journey-tab";
 import { AddressesTab } from "@/components/staff/customer-360/addresses-tab";
 import { CommunicationTab } from "@/components/staff/customer-360/communication-tab";
@@ -65,7 +66,7 @@ import {
   type ApplicationStatus,
 } from "@/lib/api/applications";
 
-/** The 21 lifecycle-ordered tabs shared by the pop-up and the full customer page. */
+/** The 22 lifecycle-ordered tabs shared by the pop-up and the full customer page. */
 export const CUSTOMER_TABS: PillTabDef[] = [
   { key: "customer", label: "Customer", icon: User },
   { key: "loan", label: "Loan", icon: Landmark },
@@ -74,6 +75,7 @@ export const CUSTOMER_TABS: PillTabDef[] = [
   { key: "collections", label: "Collections", icon: HandCoins },
   { key: "third-party", label: "Third-party logs", icon: Plug, groupStart: true },
   { key: "banking", label: "Banking", icon: Building2 },
+  { key: "aa", label: "Account Aggregator", icon: Landmark },
   { key: "credit", label: "Credit report", icon: Gauge },
   { key: "bre", label: "BRE", icon: ListChecks },
   { key: "analyzer", label: "AI Analyzer", icon: Sparkles },
@@ -155,6 +157,8 @@ export function CustomerTabBody({
         return <CollectionsTab {...ctx} />;
       case "banking":
         return <BankingTab {...ctx} />;
+      case "aa":
+        return <AccountAggregatorTab {...ctx} />;
       case "credit":
         return <CreditTab c={detail} latestAppId={applicationId} />;
       case "journey":

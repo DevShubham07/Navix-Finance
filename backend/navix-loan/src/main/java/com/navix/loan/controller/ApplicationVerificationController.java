@@ -318,6 +318,12 @@ public class ApplicationVerificationController {
         return ApiResponse.ok(accountAggregator.pull(id));
     }
 
+    /** Staff only (role-checked in the service): the stored report for the main txn or a recorded pull. */
+    @GetMapping("/aa/report/{txnId}")
+    public ApiResponse<com.fasterxml.jackson.databind.JsonNode> aaReport(@PathVariable Long id, @PathVariable String txnId) {
+        return ApiResponse.ok(accountAggregator.report(id, txnId));
+    }
+
     /** The borrower who owns the file, or a role allowed to see/pull AA data. DSA and the rest are refused. */
     private void authorizeAa(Long id) {
         if (!AccountAggregatorService.STAFF_ROLES.contains(ActorContext.get().role())) {

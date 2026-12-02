@@ -472,10 +472,12 @@ sidebar and Cmd/Ctrl+K search):
   reports, collection allocation; per-role views; monthly targets), staff performance, my decisions.
 - *Customers & credit:* `/staff/applications` (the one stage console, rendered per working role),
   customers register (`?seg=` lifecycle segments) + customer 360 (pop-up and
-  `/staff/customers/[id]`, 21 tabs: Customer, Loan, Disbursal, Repayment, Collections, Third-party
-  logs, Banking, Credit report, BRE, AI Analyzer, Journey, References, Documents, Addresses, Dedupe,
+  `/staff/customers/[id]`, 22 tabs: Customer, Loan, Disbursal, Repayment, Collections, Third-party
+  logs, Banking, Account Aggregator (consent, CT003 pulls and the stored Digitap type3 report rendered —
+  `GET /api/applications/{id}/verify/aa/report/{txnId}`, staff roles only, trimmed server-side), Credit report, BRE, AI Analyzer, Journey, References, Documents, Addresses, Dedupe,
   Communication, Activity, Sanction, Follow-ups, Mandate, Verifications), all applications,
-  rejections, onboarding waitlist, blocklist, customer messages, templates. **Blocklist and
+  rejections, **Account Aggregator register** (`/staff/account-aggregator`, every AA consent attempt —
+  `GET /api/applications/aa-connections`, credit/collections/ADMIN), onboarding waitlist, blocklist, customer messages, templates. **Blocklist and
   "Block customer" are one block (V103):** a customer is blocked for new applications and reborrows
   when they hold a `BLOCKED_BY_STAFF` row **or** any of their identifiers (login + profile mobile,
   PAN, Aadhaar, salary / payout account — `CustomerBlocklistKeys`) is an active `blocklist_entry`
@@ -495,7 +497,8 @@ sidebar and Cmd/Ctrl+K search):
   `lib/reports/categories.ts` — change together) + customer data export (field picker;
   `includeIdNumbers` returns full Aadhaar/PAN/UAN/account, logged).
 - *DSA:* my leads, my earnings.
-- *Team & settings:* staff, DSA admin, invites, Provider API dashboard, eSign documents, **BRE rules**
+- *Team & settings:* staff, DSA admin, invites, Provider API dashboard (call history filters by
+  application **or customer id**), eSign documents, **BRE rules**
   (`/staff/admin/bre`, ADMIN: every auto-reject / auto-accept rule with its on/off switch and editable
   numbers, the Customer-360 advisory rules, read-only review/always-on checks, and links to the intake
   gates), Settings (onboarding-paused, applications-closed, PayU gateway, company payment block).

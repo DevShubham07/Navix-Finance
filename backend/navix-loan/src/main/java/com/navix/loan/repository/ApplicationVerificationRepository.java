@@ -32,6 +32,9 @@ public interface ApplicationVerificationRepository extends JpaRepository<Applica
     /** Every row of one check type in one status — the bureau KBA outreach cohort. */
     List<ApplicationVerification> findByCheckTypeAndStatus(String checkType, String status);
 
+    /** The newest 500 rows of one check type — the staff Account Aggregator register. */
+    List<ApplicationVerification> findTop500ByCheckTypeOrderByUpdatedAtDesc(String checkType);
+
     List<ApplicationVerification> findByCheckTypeAndProviderTxnIdStartingWith(
             String checkType, String providerTxnIdPrefix);
 

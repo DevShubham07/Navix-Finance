@@ -265,6 +265,79 @@ public class AccountAggregatorService {
         return build(appId, row(appId).orElse(null));
     }
 
+    /** One row of the staff Account Aggregator register: every consent attempt, newest first. */
+    public record AaConnection(Long applicationId, Long customerId, String customerName, String mobile,
+                               String applicationStatus, String status, String provider, String phase, int attempts,
+                               Object templates, Object summary, int pulls, String lastCode, String message,
+                               Instant createdAt, Instant updatedAt) {
+    }
+
+    /** Plain read (no provider call) of the newest 500 AA rows. Staff roles only. */
+    public List<AaConnection> connections() {
+        CurrentActor actor = ActorContext.get();
+        if (actor == null || !STAFF_ROLES.contains(actor.role())) {
+            throw new BusinessException("FORBIDDEN_ROLE", "The Account Aggregator register requires a credit or collections role");
+        }
+        List<ApplicationVerification> found = rows.findTop500ByCheckTypeOrderByUpdatedAtDesc(BANK_AA);
+        List<Long> ids = found.stream().map(ApplicationVerification::getApplicationId).distinct().toList();
+        Map<Long, LoanApplication> byApp = new LinkedHashMap<>();
+        apps.findAllById(ids).forEach(a -> byApp.put(a.getId(), a));
+        Map<Long, CustomerProfile> byProfile = new LinkedHashMap<>();
+        profiles.findByApplicationIdIn(ids).forEach(p -> byProfile.putIfAbsent(p.getApplicationId(), p));
+        List<AaConnection> out = new ArrayList<>();
+        for (ApplicationVerification v : found) {
+            Map<String, Object> d = read(v);
+            LoanApplication a = byApp.get(v.getApplicationId());
+            CustomerProfile p = byProfile.get(v.getApplicationId());
+            out.add(new AaConnection(v.getApplicationId(), a == null ? null : a.getCustomerId(),
+                    p == null ? null : p.getFullName(), p == null ? null : p.getMobile(),
+                    a == null || a.getStatus() == null ? null : a.getStatus().name(), v.getStatus(), v.getProvider(),
+                    text(d.get("phase")), d.get("attempts") instanceof Number n ? n.intValue() : 0,
+                    d.get("templates"), d.get("summary"), pulls(d).size(), text(d.get("lastCode")), v.getMessage(),
+                    v.getCreatedAt(), v.getUpdatedAt()));
+        }
+        return out;
+    }
+
+    /**
+     * The stored report for {@code txnId} (the main CT001 transaction or one recorded pull), for the Customer 360
+     * Account Aggregator tab. Staff roles only — the borrower never reads the fraud flags. Read server-side and
+     * trimmed (the expiring Digitap S3 links and the duplicate raw/daily-balance arrays are dropped), which is
+     * why this uses {@link DocumentStoragePort#fetch} rather than a presigned download.
+     */
+    public JsonNode report(Long appId, String txnId) {
+        CurrentActor actor = ActorContext.get();
+        if (actor == null || !STAFF_ROLES.contains(actor.role())) {
+            throw new BusinessException("FORBIDDEN_ROLE", "The Account Aggregator report requires a credit or collections role");
+        }
+        Map<String, Object> d = row(appId).map(this::read).orElse(Map.of());
+        boolean known = txnId != null && (txnId.equals(text(d.get("mainTxnId")))
+                || pulls(d).stream().anyMatch(p -> txnId.equals(text(p.get("txnId")))));
+        String name = "aa-report-" + txnId + ".json";
+        ApplicationDocument doc = known ? docs.findByApplicationIdOrderByIdAsc(appId).stream()
+                .filter(x -> AA_REPORT.equals(x.getDocType()) && name.equals(x.getFileName()))
+                .reduce((a, b) -> b).orElse(null) : null;
+        if (doc == null || doc.getS3ObjectKey() == null) {
+            throw new ResourceNotFoundException("AaReport", txnId);
+        }
+        try {
+            JsonNode root = json.readTree(storage.fetch(doc.getS3ObjectKey()));
+            if (root instanceof com.fasterxml.jackson.databind.node.ObjectNode o) {
+                o.remove(List.of("source_report", "aa_pdf_report_url"));
+            }
+            for (JsonNode bank : root.path("banks")) {
+                for (JsonNode acct : bank.path("accounts")) {
+                    if (acct instanceof com.fasterxml.jackson.databind.node.ObjectNode o) {
+                        o.remove(List.of("raw_data", "daily_open_close_balances"));
+                    }
+                }
+            }
+            return root;
+        } catch (java.io.IOException unreadable) {
+            throw new BusinessException("AA_REPORT_UNREADABLE", "The stored report could not be read");
+        }
+    }
+
     // ------------------------------------------------------------------ polling
 
     /** Throttled provider poll. Never throws: a provider hiccup leaves the row as it was. */

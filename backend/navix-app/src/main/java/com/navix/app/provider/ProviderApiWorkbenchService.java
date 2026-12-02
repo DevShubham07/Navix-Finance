@@ -52,7 +52,7 @@ public class ProviderApiWorkbenchService {
     public record HistoryPage(List<ExecutionSummary> rows, int page, int size, long total) {}
     /** Every field optional; a null one is not filtered on. */
     public record HistoryQuery(String provider, String operation, String status, String source,
-                               Long applicationId, Instant from, Instant to) {}
+                               Long applicationId, Long customerId, Instant from, Instant to) {}
 
     public List<CatalogItem> catalog() {
         return List.of(
@@ -100,7 +100,7 @@ public class ProviderApiWorkbenchService {
         int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
         Page<ProviderApiExecutionSummary> found = repository.search(
                 blankToNull(query.provider()), blankToNull(query.operation()), blankToNull(query.status()),
-                blankToNull(query.source()), query.applicationId(), query.from(), query.to(),
+                blankToNull(query.source()), query.applicationId(), query.customerId(), query.from(), query.to(),
                 PageRequest.of(Math.max(page, 0), safeSize));
         return new HistoryPage(found.getContent().stream().map(ProviderApiWorkbenchService::summary).toList(),
                 found.getNumber(), found.getSize(), found.getTotalElements());

@@ -59,6 +59,8 @@ interface ProviderApiExecutionRepository extends JpaRepository<ProviderApiExecut
               and (:status is null or r.status = :status)
               and (:source is null or r.source = :source)
               and (:applicationId is null or r.applicationId = :applicationId)
+              and (:customerId is null or r.applicationId in
+                   (select a.id from LoanApplication a where a.customerId = :customerId))
               and (cast(:from as timestamp) is null or r.createdAt >= :from)
               and (cast(:to as timestamp) is null or r.createdAt <= :to)
             order by r.createdAt desc
@@ -68,6 +70,7 @@ interface ProviderApiExecutionRepository extends JpaRepository<ProviderApiExecut
                                              @Param("status") String status,
                                              @Param("source") String source,
                                              @Param("applicationId") Long applicationId,
+                                             @Param("customerId") Long customerId,
                                              @Param("from") Instant from,
                                              @Param("to") Instant to,
                                              Pageable pageable);

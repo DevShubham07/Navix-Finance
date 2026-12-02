@@ -1667,6 +1667,55 @@ export interface AaView {
   pulls: Array<{ txnId: string; status: string; code?: string; at?: string; byName?: string; byRole?: string }>;
 }
 
+/** One row of the staff AA register (mirrors AccountAggregatorService.AaConnection). */
+export interface AaConnection {
+  applicationId: number;
+  customerId: number | null;
+  customerName: string | null;
+  mobile: string | null;
+  applicationStatus: string | null;
+  status: AaView["status"];
+  provider: string | null;
+  phase: string | null;
+  attempts: number;
+  templates: string[] | null;
+  summary: AaView["summary"];
+  pulls: number;
+  lastCode: string | null;
+  message: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+/** Digitap bank-data report, report_subtype type3 (analytics). Values arrive as numbers, numeric strings or "". */
+export type AaNum = number | string | null | undefined;
+export interface AaTxn {
+  amount: AaNum; balance: AaNum; date?: string; narration?: string; mode_from_source?: string;
+  transaction_id?: string; category?: string; payment_mode?: string; remitter_beneficiary?: string;
+}
+export interface AaAccount {
+  customer_info?: { holding_type?: string; holders?: Array<Record<string, string>> };
+  location?: string; opening_date?: string; current_balance?: AaNum; balance_date_time?: string;
+  current_od_Limit?: AaNum; drawing_limit?: AaNum; currency?: string; account_status?: string; facility?: string;
+  ifsc_code?: string; micr_code?: string; account_number?: string; account_type?: string;
+  transaction_start_date?: string; transaction_end_date?: string; transactions?: AaTxn[];
+  tamper_detection_details?: unknown[];
+  analysis_data?: Record<string, Record<string, unknown>>;
+  recurrent_cr?: { recurrent_transaction?: Array<Record<string, unknown>> };
+  recurrent_dr?: { recurrent_transaction?: Array<Record<string, unknown>> };
+  loan_analysis?: Array<Record<string, unknown>>;
+  monthly_salary_analysis?: Array<Record<string, unknown>>;
+  credit_count_threshold?: string;
+  fraud_analysis?: Array<{ type: string; dg_bdtin_code?: string; result: string; transactions?: Array<Record<string, unknown>> }>;
+}
+export interface AaReport {
+  txn_id?: string; client_ref_num?: string; report_fetch_type?: string; report_fetch_time?: string;
+  statement_start_date?: string; statement_end_date?: string; start_date?: string; end_date?: string;
+  duration_in_month?: number; dg_report_version?: string; multiple_accounts_found?: string; status?: string;
+  request_level_summary_var?: Record<string, AaNum>;
+  banks?: Array<{ bank?: string; source_bank_id?: string; accounts?: AaAccount[]; bank_level_summary_var?: Record<string, AaNum> }>;
+}
+
 /** Server-side onboarding position — what makes a second device resume mid-flow (revamp.md C1). */
 export const journeyApi = {
   get: (id: number) => bff<JourneyView>(`${BORROWER_BASE}/${id}/journey`, "GET"),
@@ -2539,6 +2588,13 @@ export const staffApi = {
   /** Account Aggregator state (summary + pulls) and an on-demand, billable CT003 pull. */
   aaStatus: (id: number) => bff<AaView>(`${STAFF_BASE}/${id}/verify/aa/status`, "GET"),
   aaPull: (id: number) => bff<AaView>(`${STAFF_BASE}/${id}/verify/aa/pull`, "POST"),
+  /** Plain AA read (no provider poll) — used to find which of a customer's files holds the consent. */
+  aaView: (id: number) => bff<AaView>(`${STAFF_BASE}/${id}/verify/aa`, "GET"),
+  /** The stored Digitap type3 report (trimmed server-side) for the main txn or a recorded pull. */
+  aaReport: (id: number, txnId: string) =>
+    bff<AaReport>(`${STAFF_BASE}/${id}/verify/aa/report/${encodeURIComponent(txnId)}`, "GET"),
+  /** Every Account Aggregator consent attempt, newest first (newest 500). */
+  aaConnections: () => bff<AaConnection[]>(`${STAFF_BASE}/aa-connections`, "GET"),
   /** Required-step completion snapshot for the progress tracker (Phase 3.2). */
   verificationProgress: (id: number) =>
     bff<VerificationProgress>(`${STAFF_BASE}/${id}/verification-progress`, "GET"),
@@ -5227,7 +5283,7 @@ export type ProviderApiExecution = { id: number; operation: string; provider: st
 /** A history row WITHOUT payloads — those come from `providerApi.detail` when a row is expanded. */
 export type ProviderApiExecutionSummary = { id: number; operation: string; provider: string; status: string; httpStatus?: number | null; durationMs: number; source?: string | null; endpoint?: string | null; checkType?: string | null; applicationId?: number | null; requestId?: string | null; error?: string | null; createdAt: string };
 export type ProviderApiHistoryPage = { rows: ProviderApiExecutionSummary[]; page: number; size: number; total: number };
-export type ProviderApiHistoryFilters = { provider?: string; operation?: string; status?: string; source?: string; applicationId?: string; from?: string; to?: string; page?: number; size?: number };
+export type ProviderApiHistoryFilters = { provider?: string; operation?: string; status?: string; source?: string; applicationId?: string; customerId?: string; from?: string; to?: string; page?: number; size?: number };
 export const providerApi = {
   catalog: () => bff<ProviderApiCatalogItem[]>("/api/staff/provider-apis/catalog", "GET"),
   history: (filters: ProviderApiHistoryFilters = {}) => {

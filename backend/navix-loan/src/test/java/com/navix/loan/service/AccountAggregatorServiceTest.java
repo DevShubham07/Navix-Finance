@@ -282,6 +282,40 @@ class AccountAggregatorServiceTest {
     }
 
     @Test
+    void reportIsStaffOnlyScopedToKnownTxnsAndTrimmed() {
+        service.init(APP, RETURN);
+        when(port.statusCheck("777", null)).thenReturn(new AccountAggregatorPort.Status("ReportGenerated", "da1"));
+        when(port.retrieveReport("da1")).thenReturn("{}");
+        when(docs.save(any())).thenAnswer(i -> i.getArgument(0));
+        as("ADMIN");
+        service.status(APP);
+        ApplicationDocument doc = new ApplicationDocument();
+        doc.setDocType("AA_REPORT");
+        doc.setFileName("aa-report-da1.json");
+        doc.setS3ObjectKey("k1");
+        when(docs.findByApplicationIdOrderByIdAsc(APP)).thenReturn(List.of(doc));
+        when(storage.fetch("k1")).thenReturn(("{\"txn_id\":\"da1\",\"source_report\":\"https://s3/x?token\","
+                + "\"aa_pdf_report_url\":\"https://s3/y\",\"banks\":[{\"accounts\":[{\"account_number\":\"XXXX1\","
+                + "\"raw_data\":[1],\"daily_open_close_balances\":[2],\"transactions\":[{\"amount\":-5}]}]}]}")
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        com.fasterxml.jackson.databind.JsonNode r = service.report(APP, "da1");
+        assertThat(r.has("source_report")).isFalse();
+        assertThat(r.has("aa_pdf_report_url")).isFalse();
+        com.fasterxml.jackson.databind.JsonNode acct = r.path("banks").path(0).path("accounts").path(0);
+        assertThat(acct.has("raw_data")).isFalse();
+        assertThat(acct.has("daily_open_close_balances")).isFalse();
+        assertThat(acct.path("transactions").size()).isEqualTo(1);
+        // a txn id this application never recorded is not looked up at all
+        assertThatThrownBy(() -> service.report(APP, "other"))
+                .isInstanceOf(com.navix.common.exception.ResourceNotFoundException.class);
+        for (String role : List.of("BORROWER", "DSA", "TELECALLER", "ACCOUNTANT", "RECOVERY_HEAD")) {
+            as(role);
+            assertThatThrownBy(() -> service.report(APP, "da1")).hasFieldOrPropertyWithValue("code", "FORBIDDEN_ROLE");
+        }
+    }
+
+    @Test
     void pullSurfacesDigitapErrorCode() {
         service.init(APP, RETURN);
         when(port.statusCheck("777", null)).thenReturn(new AccountAggregatorPort.Status("ReportGenerated", "da1"));
