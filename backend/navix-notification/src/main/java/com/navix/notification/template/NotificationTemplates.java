@@ -73,10 +73,10 @@ public class NotificationTemplates {
                         + "that page and our team will take it from there.\n\n- DhanBoost");
         // No sms(...) registered on purpose - see NotificationType.VERIFICATION_STEP_LINK.
         inApp(NotificationType.VERIFICATION_STEP_LINK, "Finish your {stepLabel} step",
-                "Our credit team sent you a link to finish your {stepLabel} step — it takes a minute.");
+                "Our team sent you a link to finish your {stepLabel} step — it takes a minute.");
         email(NotificationType.VERIFICATION_STEP_LINK, "Finish your DhanBoost {stepLabel} step",
-                "Hi {name},\n\nOur credit team reviewed application #{applicationId} and needs you to "
-                        + "redo one step before we can move forward: {stepLabel}. Log in here to pick up "
+                "Hi {name},\n\nOur team reviewed application #{applicationId} and needs you to "
+                        + "finish one step before we can move forward: {stepLabel}. Log in here to pick up "
                         + "right where you left off:\n{stepLink}\n\n- DhanBoost");
 
         inApp(NotificationType.KYC_REMINDER, "Finish your verification",

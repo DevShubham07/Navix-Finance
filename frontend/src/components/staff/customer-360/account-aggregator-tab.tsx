@@ -2,11 +2,12 @@
 
 import * as React from "react";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, BarChart3, FileText, Landmark, ListOrdered, Loader2, ShieldAlert, Users } from "lucide-react";
+import { AlertTriangle, BarChart3, FileText, Landmark, ListOrdered, Loader2, Send, ShieldAlert, UserCheck, Users } from "lucide-react";
 import { Badge, ConfirmDialog, EmptyState, ErrorState, Skeleton, toast } from "@/components/ui";
 import { Field, FieldGrid } from "@/components/ui/field-grid";
 import { Section } from "@/components/staff/detail-parts";
 import { PermissionGate, errMessage } from "@/components/staff/live-pipeline";
+import { ResumeLinkDialog } from "@/components/staff/resume-link-dialog";
 import type { TabCtx } from "@/components/staff/customer-360/types";
 import {
   ApplicationApiError,
@@ -107,11 +108,14 @@ export function AccountAggregatorTab({ detail, applicationId }: TabCtx) {
   }
   if (views.some((v) => v.isLoading)) return <Skeleton variant="line" rows={4} />;
   if (appId == null) {
+    // Nothing connected anywhere: offer the link on the file in view (else the newest one).
+    const target = applicationId ?? appIds[0];
     return (
       <EmptyState
         icon={<Landmark size={22} />}
         title="No Account Aggregator consent"
-        hint="This customer has not connected a bank through the Account Aggregator on any application."
+        hint="This customer has not connected a bank through the Account Aggregator on any application. Send them a link to connect their salary account."
+        action={<SendAaLinkButton applicationId={target} />}
       />
     );
   }
@@ -173,17 +177,21 @@ function ConsentAndReports({ applicationId }: { applicationId: number }) {
         icon={Landmark}
         pill={<Badge variant={STATUS_TONE[v.status]} size="sm">{v.status}</Badge>}
         action={
+          v.status !== "PASS" ? (
+            <SendAaLinkButton applicationId={applicationId} />
+          ) : (
           <PermissionGate permission={["kyc:approve", "loan:approve", "collections:manage", "collections:interact"]}>
             <button
               type="button"
               className="btn btn-sm btn-primary"
-              disabled={pull.isPending || v.status !== "PASS" || v.pulls.some((p) => p.status === "PENDING")}
+              disabled={pull.isPending || v.pulls.some((p) => p.status === "PENDING")}
               onClick={() => setConfirm(true)}
             >
               {pull.isPending ? <Loader2 size={14} className="animate-spin" /> : null}
               Pull CT003 now
             </button>
           </PermissionGate>
+          )
         }
       >
         <ConfirmDialog
@@ -248,7 +256,7 @@ function ConsentAndReports({ applicationId }: { applicationId: number }) {
   );
 }
 
-function ReportView({ applicationId, txnId }: { applicationId: number; txnId: string }) {
+export function ReportView({ applicationId, txnId }: { applicationId: number; txnId: string }) {
   const q = useQuery({
     queryKey: ["aa-report", applicationId, txnId],
     queryFn: () => staffApi.aaReport(applicationId, txnId),
@@ -287,13 +295,13 @@ function ReportView({ applicationId, txnId }: { applicationId: number; txnId: st
       </Section>
 
       {accounts.map(({ bank, a }, i) => (
-        <AccountView key={`${bank}-${a.account_number ?? i}`} bank={bank} a={a} />
+        <AccountView key={`${bank}-${a.account_number ?? i}`} bank={bank} a={a} r={r} />
       ))}
     </>
   );
 }
 
-function AccountView({ bank, a }: { bank: string; a: AaAccount }) {
+function AccountView({ bank, a, r }: { bank: string; a: AaAccount; r: AaReport }) {
   const holders = a.customer_info?.holders ?? [];
   const months = Object.keys(a.analysis_data ?? {}).filter((k) => !k.startsWith("Overall"));
   const overall = a.analysis_data?.Overall ?? {};
@@ -304,6 +312,7 @@ function AccountView({ bank, a }: { bank: string; a: AaAccount }) {
   return (
     <Section title={`${bank} · ${a.account_number ?? ""}`} icon={Landmark}>
       <div className="space-y-4">
+        <AccountChecks a={a} r={r} />
         <FieldGrid cols={4}>
           <Field label="Account type">{a.account_type}</Field>
           <Field label="Account status" tone={a.account_status === "ACTIVE" ? "success" : a.account_status ? "warning" : "ink"}>{a.account_status}</Field>
@@ -325,7 +334,7 @@ function AccountView({ bank, a }: { bank: string; a: AaAccount }) {
           ) : (
             <div className="staff-table-scroll">
               <table className="staff-data-table">
-                <thead><tr><th>Name</th><th>PAN</th><th>DOB</th><th>Mobile</th><th>Email</th><th>Address</th><th>CKYC</th><th>Nominee</th></tr></thead>
+                <thead><tr><th>Name</th><th>PAN</th><th>DOB</th><th>Mobile</th><th>Email</th><th>Address</th><th>CKYC</th><th>Nominee</th><th className="text-right">Name match (PAN)</th></tr></thead>
                 <tbody>
                   {holders.map((h, i) => (
                     <tr key={i}>
@@ -337,6 +346,7 @@ function AccountView({ bank, a }: { bank: string; a: AaAccount }) {
                       <td className="max-w-xs whitespace-normal">{txt(h.address)}</td>
                       <td>{txt(h.ckyc_compliance)}</td>
                       <td>{txt(h.nominee)}</td>
+                      <td className="text-right"><MatchPill score={h.navix_name_match} threshold={r.navix_name_match_threshold} /></td>
                     </tr>
                   ))}
                 </tbody>
@@ -548,6 +558,57 @@ function GenericTable({ rows }: { rows: Array<Record<string, unknown>> }) {
           ))}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+/** Opens the shared "send the customer a link" dialog for the AA step (BANK_AA → /bank-connect). */
+function SendAaLinkButton({ applicationId }: { applicationId: number }) {
+  const [open, setOpen] = React.useState(false);
+  return (
+    <PermissionGate permission={["kyc:approve", "loan:approve", "collections:manage", "collections:interact"]}>
+      <button type="button" className="btn btn-sm btn-primary" onClick={() => setOpen(true)}>
+        <Send size={14} /> Send link to customer
+      </button>
+      {open ? <ResumeLinkDialog applicationId={applicationId} checkType="BANK_AA" onClose={() => setOpen(false)} /> : null}
+    </PermissionGate>
+  );
+}
+
+function MatchPill({ score, threshold = 0.6 }: { score?: number | null; threshold?: number }) {
+  if (score == null) return <span className="text-muted">—</span>;
+  const pct = Math.round(score * 100);
+  const tone = score >= threshold ? "success" : score >= threshold / 2 ? "warning" : "error";
+  return <Badge variant={tone} size="sm">{`${pct}%`}</Badge>;
+}
+
+/** Is this the borrower's salary account, and does the bank's holder name match the PAN name? */
+function AccountChecks({ a, r }: { a: AaAccount; r: AaReport }) {
+  const holder = a.customer_info?.holders?.find((h) => h.navix_name_match === a.navix_name_match)?.name;
+  const salary = a.navix_salary_account_match;
+  return (
+    <div className="grid gap-2 md:grid-cols-2">
+      <div className={`rounded border p-2 text-sm ${a.navix_name_matched ? "border-success-600 bg-success-50" : a.navix_name_match != null ? "border-warning-800 bg-warning-50" : "border-line bg-grey-50"}`}>
+        <div className="mb-1 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted">
+          <UserCheck size={14} /> Name match · PAN vs bank
+          <span className="ml-auto"><MatchPill score={a.navix_name_match} threshold={r.navix_name_match_threshold} /></span>
+        </div>
+        <div>PAN: <b>{txt(r.navix_pan_name)}</b></div>
+        <div>Account holder: <b>{txt(holder)}</b></div>
+        {a.navix_name_match == null ? (
+          <div className="mt-1 text-xs text-muted">No PAN name or holder name to compare.</div>
+        ) : null}
+      </div>
+      <div className={`rounded border p-2 text-sm ${salary === true ? "border-success-600 bg-success-50" : salary === false ? "border-error-600 bg-error-50" : "border-line bg-grey-50"}`}>
+        <div className="mb-1 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted">
+          <Landmark size={14} /> Salary account
+          <span className="ml-auto">
+            {salary === true ? <Badge variant="success" size="sm">Matches</Badge> : salary === false ? <Badge variant="error" size="sm">Different account</Badge> : <Badge variant="neutral" size="sm">Unknown</Badge>}
+          </span>
+        </div>
+        <div>On file: <b>{[r.navix_salary_bank, r.navix_salary_account_last4 ? `ending ${r.navix_salary_account_last4}` : null].filter(Boolean).join(", ") || "—"}</b></div>
+        <div>Connected: <b>{txt(a.account_number)}</b>{a.ifsc_code ? ` · ${a.ifsc_code}` : ""}</div>
+      </div>
     </div>
   );
 }

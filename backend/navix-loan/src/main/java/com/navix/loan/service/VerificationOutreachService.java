@@ -63,6 +63,13 @@ public class VerificationOutreachService {
 
     private static final String BUREAU = ApplicationVerificationService.BUREAU;
     private static final String BUREAU_ROUTE_PREFIX = "/credit-question?appId=";
+    /** Account Aggregator: a standalone borrower page, so the link works at any stage of the file. */
+    private static final String BANK_AA = AccountAggregatorService.BANK_AA;
+    private static final String BANK_AA_ROUTE_PREFIX = "/bank-connect?appId=";
+    /** Files where asking for a bank connection no longer makes sense. */
+    private static final java.util.Set<ApplicationStatus> AA_CLOSED_STATUSES = java.util.EnumSet.of(
+            ApplicationStatus.REJECTED, ApplicationStatus.KYC_REJECTED, ApplicationStatus.CANCELLED,
+            ApplicationStatus.CLOSED, ApplicationStatus.WRITTEN_OFF);
 
     private static final Map<String, String> STEP_LABELS = Map.of(
             ApplicationVerificationService.ESIGN, "Sanction letter & e-sign",
@@ -70,7 +77,8 @@ public class VerificationOutreachService {
             ApplicationVerificationService.DIGILOCKER, "DigiLocker (Aadhaar)",
             ApplicationVerificationService.SELFIE, "Selfie",
             ApplicationVerificationService.ADDRESS, "Address",
-            BUREAU, "Credit bureau question");
+            BUREAU, "Credit bureau question",
+            BANK_AA, "Bank connection (Account Aggregator)");
 
     private static final String REOPEN_MESSAGE = "Reopened for the customer to redo";
 
@@ -97,6 +105,7 @@ public class VerificationOutreachService {
     private final ObjectMapper objectMapper;
     private final JourneyService journeyService;
     private final BureauChallengeOutreachService bureauChallengeOutreach;
+    private final AccountAggregatorService accountAggregator;
 
     @Value("${navix.app.frontend-base-url:http://localhost:3000}")
     private String frontendBaseUrl;
@@ -104,8 +113,8 @@ public class VerificationOutreachService {
     /** Read-only: what would happen, without sending anything. */
     @Transactional(readOnly = true)
     public ResumeLink preview(Long appId, String checkType) {
-        CreditTeamGuard.requireCreditTeamOr("Sending a step link");
         String type = normalize(checkType);
+        requireSender(type);
         Eligibility eligibility = eligibility(appId, type);
         return toResumeLink(appId, type, eligibility);
     }
@@ -118,8 +127,8 @@ public class VerificationOutreachService {
      */
     @Transactional
     public ResumeLink share(Long appId, String checkType, Channel channel) {
-        CreditTeamGuard.requireCreditTeamOr("Sending a step link");
         String type = normalize(checkType);
+        requireSender(type);
         Eligibility eligibility = eligibility(appId, type);
         CurrentActor actor = ActorContext.get();
 
@@ -152,8 +161,32 @@ public class VerificationOutreachService {
 
     // ---------------------------------------------------------------- eligibility
 
+    /** Credit team or ADMIN; the AA link also goes out from Collections (CT003/CT035 on live loans). */
+    private static void requireSender(String type) {
+        if (BANK_AA.equals(type)) {
+            CreditTeamGuard.requireCreditTeamOr("Sending a step link", "COLLECTION_HEAD", "COLLECTION_EXECUTIVE");
+        } else {
+            CreditTeamGuard.requireCreditTeamOr("Sending a step link");
+        }
+    }
+
     private Eligibility eligibility(Long appId, String type) {
         LoanApplication app = requireApplication(appId);
+        if (BANK_AA.equals(type)) {
+            if (!accountAggregator.enabled()) {
+                throw new BusinessException("AA_DISABLED", "Account Aggregator is not enabled");
+            }
+            if (app.getStatus() == null || AA_CLOSED_STATUSES.contains(app.getStatus())) {
+                throw new BusinessException("STEP_LINK_NOT_ELIGIBLE",
+                        "This application is closed — there is nothing to connect a bank for");
+            }
+            if (verificationRepo.findByApplicationIdAndCheckType(appId, BANK_AA)
+                    .filter(v -> ApplicationVerificationService.PASS.equals(v.getStatus())).isPresent()) {
+                throw new BusinessException("STEP_ALREADY_DONE", "The bank is already connected");
+            }
+            // Nothing to reopen: the standalone page lets the borrower connect whatever the journey says.
+            return new Eligibility(null, BANK_AA_ROUTE_PREFIX + appId, false, null, null);
+        }
         if (BUREAU.equals(type)) {
             if (app.getStatus() != ApplicationStatus.KYC_PENDING) {
                 throw new BusinessException("STEP_LINK_NOT_ELIGIBLE",

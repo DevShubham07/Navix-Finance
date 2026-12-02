@@ -1665,6 +1665,9 @@ export interface AaView {
   };
   /** Staff only. */
   pulls: Array<{ txnId: string; status: string; code?: string; at?: string; byName?: string; byRole?: string }>;
+  /** The borrower's salary account on file — the account the consent screen asks them to connect. */
+  salaryBank?: string | null;
+  salaryAccountLast4?: string | null;
 }
 
 /** One row of the staff AA register (mirrors AccountAggregatorService.AaConnection). */
@@ -1694,7 +1697,10 @@ export interface AaTxn {
   transaction_id?: string; category?: string; payment_mode?: string; remitter_beneficiary?: string;
 }
 export interface AaAccount {
-  customer_info?: { holding_type?: string; holders?: Array<Record<string, string>> };
+  customer_info?: { holding_type?: string; holders?: Array<Record<string, string> & { navix_name_match?: number }> };
+  /** Added server-side: best holder-vs-PAN name match (0..1), whether it clears the threshold, and
+   *  whether this is the salary account on file (null/absent when either side is unknown). */
+  navix_name_match?: number; navix_name_matched?: boolean; navix_salary_account_match?: boolean;
   location?: string; opening_date?: string; current_balance?: AaNum; balance_date_time?: string;
   current_od_Limit?: AaNum; drawing_limit?: AaNum; currency?: string; account_status?: string; facility?: string;
   ifsc_code?: string; micr_code?: string; account_number?: string; account_type?: string;
@@ -1713,6 +1719,9 @@ export interface AaReport {
   statement_start_date?: string; statement_end_date?: string; start_date?: string; end_date?: string;
   duration_in_month?: number; dg_report_version?: string; multiple_accounts_found?: string; status?: string;
   request_level_summary_var?: Record<string, AaNum>;
+  /** Added server-side for the name / salary-account checks. */
+  navix_pan_name?: string | null; navix_salary_bank?: string | null; navix_salary_account_last4?: string | null;
+  navix_name_match_threshold?: number;
   banks?: Array<{ bank?: string; source_bank_id?: string; accounts?: AaAccount[]; bank_level_summary_var?: Record<string, AaNum> }>;
 }
 

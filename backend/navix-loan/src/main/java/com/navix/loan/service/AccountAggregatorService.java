@@ -88,9 +88,13 @@ public class AccountAggregatorService {
     private String callbackUrl;
 
     /** What the borrower page (and, with staff fields, Customer 360) reads. */
+    /**
+     * {@code salaryBank}/{@code salaryAccountLast4} are the borrower's own salary account, shown on the
+     * consent screen so they connect THAT account (the one the loan is underwritten on).
+     */
     public record AaView(boolean enabled, String status, int attempts, int maxAttempts, int attemptsLeft,
                          boolean fallbackAvailable, boolean completed, Map<String, Object> summary,
-                         List<Object> pulls) {
+                         List<Object> pulls, String salaryBank, String salaryAccountLast4) {
     }
 
     public record AaLink(String url) {
@@ -327,17 +331,74 @@ public class AccountAggregatorService {
             if (root instanceof com.fasterxml.jackson.databind.node.ObjectNode o) {
                 o.remove(List.of("source_report", "aa_pdf_report_url"));
             }
+            CustomerProfile profile = profiles.findByApplicationId(appId).orElse(null);
+            String panName = panName(appId, profile);
+            String salaryLast4 = profile == null ? null : last4(profile.getSalaryAccountNumber());
+            String salaryIfsc = profile == null ? null : profile.getSalaryIfsc();
             for (JsonNode bank : root.path("banks")) {
                 for (JsonNode acct : bank.path("accounts")) {
                     if (acct instanceof com.fasterxml.jackson.databind.node.ObjectNode o) {
                         o.remove(List.of("raw_data", "daily_open_close_balances"));
+                        annotate(o, panName, salaryLast4, salaryIfsc);
                     }
                 }
+            }
+            if (root instanceof com.fasterxml.jackson.databind.node.ObjectNode o) {
+                o.put("navix_pan_name", panName);
+                o.put("navix_salary_bank", profile == null ? null : profile.getSalaryBank());
+                o.put("navix_salary_account_last4", salaryLast4);
+                o.put("navix_name_match_threshold", ApplicationVerificationService.NAME_MATCH_THRESHOLD);
             }
             return root;
         } catch (java.io.IOException unreadable) {
             throw new BusinessException("AA_REPORT_UNREADABLE", "The stored report could not be read");
         }
+    }
+
+    /**
+     * Staff-only annotations on one AA account (our keys, prefixed {@code navix_}):
+     * per holder and for the account, how well the holder name matches the PAN-verified name (the
+     * penny-drop matcher, {@link ApplicationVerificationService#nameSimilarity}); and whether the account
+     * is the salary account on file (last 4 digits, plus the IFSC bank code when both sides have one).
+     */
+    static void annotate(com.fasterxml.jackson.databind.node.ObjectNode acct, String panName,
+                         String salaryLast4, String salaryIfsc) {
+        Double best = null;
+        for (JsonNode h : acct.path("customer_info").path("holders")) {
+            String name = h.path("name").asText("");
+            if (panName != null && !name.isBlank() && h instanceof com.fasterxml.jackson.databind.node.ObjectNode ho) {
+                double score = Math.round(ApplicationVerificationService.nameSimilarity(name, panName) * 100.0) / 100.0;
+                ho.put("navix_name_match", score);
+                best = best == null ? score : Math.max(best, score);
+            }
+        }
+        if (best != null) {
+            acct.put("navix_name_match", best);
+            acct.put("navix_name_matched", best >= ApplicationVerificationService.NAME_MATCH_THRESHOLD);
+        }
+        String aaLast4 = last4(acct.path("account_number").asText(null));
+        if (salaryLast4 != null && aaLast4 != null) {
+            String aaIfsc = acct.path("ifsc_code").asText("");
+            boolean sameBank = salaryIfsc == null || salaryIfsc.length() < 4 || aaIfsc.length() < 4
+                    || salaryIfsc.substring(0, 4).equalsIgnoreCase(aaIfsc.substring(0, 4));
+            acct.put("navix_salary_account_match", sameBank && salaryLast4.equals(aaLast4));
+        }
+    }
+
+    /** The PAN-verified name (the PAN check's {@code derived.fullName}), else the profile's name. */
+    private String panName(Long appId, CustomerProfile profile) {
+        String fromPan = rows.findByApplicationIdAndCheckType(appId, ApplicationVerificationService.PAN)
+                .map(this::read).map(m -> text(m.get("fullName"))).orElse(null);
+        return fromPan != null ? fromPan : profile == null ? null : text(profile.getFullName());
+    }
+
+    /** Last four digits of an account number, masked ("XXXX5165") or not; null when it has fewer. */
+    static String last4(String account) {
+        if (account == null) {
+            return null;
+        }
+        String digits = account.replaceAll("\\D", "");
+        return digits.length() < 4 ? null : digits.substring(digits.length() - 4);
     }
 
     // ------------------------------------------------------------------ polling
@@ -537,9 +598,11 @@ public class AccountAggregatorService {
         boolean completed = PASS.equals(status) || (REVIEW.equals(status) && phase.equals(d.getOrDefault("phase", "INTAKE")));
         CurrentActor actor = ActorContext.get();
         boolean staff = actor != null && !"BORROWER".equals(actor.role());
+        CustomerProfile p = profiles.findByApplicationId(appId).orElse(null);
         return new AaView(on, status, attempts, max, Math.max(0, max - attempts), fallback, completed,
                 staff ? (Map<String, Object>) d.get("summary") : null,
-                staff ? new ArrayList<Object>(pulls(d)) : List.of());
+                staff ? new ArrayList<Object>(pulls(d)) : List.of(),
+                p == null ? null : p.getSalaryBank(), p == null ? null : last4(p.getSalaryAccountNumber()));
     }
 
     private String phaseOf(Long appId) {

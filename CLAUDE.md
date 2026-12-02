@@ -474,10 +474,13 @@ sidebar and Cmd/Ctrl+K search):
   customers register (`?seg=` lifecycle segments) + customer 360 (pop-up and
   `/staff/customers/[id]`, 22 tabs: Customer, Loan, Disbursal, Repayment, Collections, Third-party
   logs, Banking, Account Aggregator (consent, CT003 pulls and the stored Digitap type3 report rendered —
-  `GET /api/applications/{id}/verify/aa/report/{txnId}`, staff roles only, trimmed server-side), Credit report, BRE, AI Analyzer, Journey, References, Documents, Addresses, Dedupe,
+  `GET /api/applications/{id}/verify/aa/report/{txnId}`, staff roles only, trimmed server-side, annotated
+  with the holder-vs-PAN name match and a salary-account check; "Send link to customer" = resume link
+  check `BANK_AA` → `/login?next=/bank-connect?appId=N`, a standalone borrower page usable at any live
+  stage, sendable by credit, collections and ADMIN), Credit report, BRE, AI Analyzer, Journey, References, Documents, Addresses, Dedupe,
   Communication, Activity, Sanction, Follow-ups, Mandate, Verifications), all applications,
   rejections, **Account Aggregator register** (`/staff/account-aggregator`, every AA consent attempt —
-  `GET /api/applications/aa-connections`, Credit Head / Collection Head / ADMIN), onboarding waitlist, blocklist, customer messages, templates. **Blocklist and
+  `GET /api/applications/aa-connections`, Credit Head / Collection Head / ADMIN; "Open report" per row), onboarding waitlist, blocklist, customer messages, templates. **Blocklist and
   "Block customer" are one block (V103):** a customer is blocked for new applications and reborrows
   when they hold a `BLOCKED_BY_STAFF` row **or** any of their identifiers (login + profile mobile,
   PAN, Aadhaar, salary / payout account — `CustomerBlocklistKeys`) is an active `blocklist_entry`

@@ -316,6 +316,37 @@ class AccountAggregatorServiceTest {
     }
 
     @Test
+    void annotateScoresHolderNameAgainstPanAndSpotsTheSalaryAccount() throws Exception {
+        com.fasterxml.jackson.databind.node.ObjectNode acct = (com.fasterxml.jackson.databind.node.ObjectNode)
+                new ObjectMapper().readTree("{\"account_number\":\"XXXX5165\",\"ifsc_code\":\"BARB0GANNAS\","
+                        + "\"customer_info\":{\"holders\":[{\"name\":\"RAHUL R SHARMA\"},{\"name\":\"OTHER PERSON\"}]}}");
+        AccountAggregatorService.annotate(acct, "Rahul Ramesh Sharma", "5165", "BARB0XYZ123");
+        assertThat(acct.path("navix_name_match").asDouble()).isEqualTo(1.0);   // initial R ≡ Ramesh
+        assertThat(acct.path("navix_name_matched").asBoolean()).isTrue();
+        assertThat(acct.path("customer_info").path("holders").path(1).path("navix_name_match").asDouble()).isEqualTo(0.0);
+        assertThat(acct.path("navix_salary_account_match").asBoolean()).isTrue();
+
+        AccountAggregatorService.annotate(acct, "Rahul Ramesh Sharma", "5165", "HDFC0001234");   // same last 4, other bank
+        assertThat(acct.path("navix_salary_account_match").asBoolean()).isFalse();
+
+        com.fasterxml.jackson.databind.node.ObjectNode bare = new ObjectMapper().createObjectNode();
+        AccountAggregatorService.annotate(bare, null, null, null);
+        assertThat(bare.has("navix_name_match")).isFalse();
+        assertThat(bare.has("navix_salary_account_match")).isFalse();
+        assertThat(AccountAggregatorService.last4("123")).isNull();
+        assertThat(AccountAggregatorService.last4("50100 1234 5678")).isEqualTo("5678");
+    }
+
+    @Test
+    void borrowerViewCarriesTheirSalaryAccountToConnect() {
+        CustomerProfile p = profiles.findByApplicationId(APP).orElseThrow();
+        p.setSalaryBank("HDFC BANK");
+        p.setSalaryAccountNumber("50100123459876");
+        assertThat(service.view(APP).salaryBank()).isEqualTo("HDFC BANK");
+        assertThat(service.view(APP).salaryAccountLast4()).isEqualTo("9876");
+    }
+
+    @Test
     void registerIsHeadsAndAdminOnly() {
         for (String role : List.of("BORROWER", "DSA", "CREDIT_EXECUTIVE", "COLLECTION_EXECUTIVE", "RECOVERY_HEAD", "ACCOUNTANT")) {
             as(role);

@@ -3,11 +3,14 @@
 import * as React from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
+import { FileText } from "lucide-react";
 import { Badge, EmptyState, ErrorState, Skeleton } from "@/components/ui";
 import { PageHeader } from "@/components/staff/staff-ui";
 import { NoAccessNotice } from "@/components/staff/live-pipeline";
 import { ApplicationApiError, staffApi, type AaConnection } from "@/lib/api/applications";
 import { formatDateTime } from "@/lib/utils";
+import { Dialog, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { ReportView } from "@/components/staff/customer-360/account-aggregator-tab";
 
 const STATUSES = ["ALL", "PASS", "PENDING", "FAIL", "REVIEW"] as const;
 const LABEL: Record<string, string> = {
@@ -24,6 +27,7 @@ export default function AccountAggregatorRegisterPage() {
   const [status, setStatus] = React.useState<(typeof STATUSES)[number]>("ALL");
   const [search, setSearch] = React.useState("");
   const [page, setPage] = React.useState(0);
+  const [open, setOpen] = React.useState<AaConnection | null>(null);
   const all = React.useMemo(() => q.data ?? [], [q.data]);
   const counts = React.useMemo(() => {
     const c: Record<string, number> = { ALL: all.length };
@@ -71,16 +75,16 @@ export default function AccountAggregatorRegisterPage() {
             <tr>
               <th>Customer</th><th>App</th><th>Status</th><th>Bank</th><th>Account</th><th>Holder</th>
               <th>Templates</th><th>Phase</th><th className="text-right">Attempts</th><th className="text-right">Pulls</th>
-              <th>Last code</th><th>Updated</th>
+              <th>Last code</th><th>Updated</th><th>Report</th>
             </tr>
           </thead>
           <tbody>
             {q.isLoading ? (
-              <tr><td colSpan={12}><Skeleton variant="line" rows={5} /></td></tr>
+              <tr><td colSpan={13}><Skeleton variant="line" rows={5} /></td></tr>
             ) : q.error ? (
-              <ErrorState error={q.error} onRetry={() => void q.refetch()} inTable={12} />
+              <ErrorState error={q.error} onRetry={() => void q.refetch()} inTable={13} />
             ) : rows.length === 0 ? (
-              <EmptyState title="No Account Aggregator connections match." inTable={12} />
+              <EmptyState title="No Account Aggregator connections match." inTable={13} />
             ) : (
               rows.slice(p * PAGE, (p + 1) * PAGE).map((r: AaConnection) => (
                 <tr key={r.applicationId}>
@@ -105,6 +109,15 @@ export default function AccountAggregatorRegisterPage() {
                   <td className="text-right">{r.pulls}</td>
                   <td className="font-mono text-xs" title={r.message ?? undefined}>{r.lastCode ?? "—"}</td>
                   <td className="whitespace-nowrap">{r.updatedAt ? formatDateTime(r.updatedAt) : "—"}</td>
+                  <td>
+                    {r.status === "PASS" && r.summary?.txnId ? (
+                      <button type="button" className="btn btn-sm btn-outline whitespace-nowrap" onClick={() => setOpen(r)}>
+                        <FileText size={14} /> Open report
+                      </button>
+                    ) : (
+                      <span className="text-xs text-muted">—</span>
+                    )}
+                  </td>
                 </tr>
               ))
             )}
@@ -119,6 +132,18 @@ export default function AccountAggregatorRegisterPage() {
             <button type="button" className="btn btn-sm" disabled={p >= pages - 1} onClick={() => setPage(p + 1)}>Next</button>
           </span>
         </div>
+      ) : null}
+      {open?.summary?.txnId ? (
+        <Dialog open onClose={() => setOpen(null)} size="xl" aria-labelledby="aa-report-title">
+          <DialogHeader>
+            <DialogTitle id="aa-report-title">
+              {`Account Aggregator report · ${open.customerName ?? `Customer #${open.customerId ?? "—"}`} · App #${open.applicationId}`}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="max-h-[75vh] space-y-4 overflow-y-auto pr-1">
+            <ReportView applicationId={open.applicationId} txnId={open.summary.txnId} />
+          </div>
+        </Dialog>
       ) : null}
     </div>
   );

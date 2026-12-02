@@ -50,13 +50,14 @@ class VerificationOutreachServiceTest {
     @Mock private org.springframework.context.ApplicationEventPublisher eventPublisher;
     @Mock private JourneyService journeyService;
     @Mock private BureauChallengeOutreachService bureauChallengeOutreach;
+    @Mock private AccountAggregatorService accountAggregator;
 
     private VerificationOutreachService service;
 
     @BeforeEach
     void setUp() throws Exception {
         service = new VerificationOutreachService(verificationRepo, applicationRepo, eventRepo, profileRepo,
-                eventPublisher, new ObjectMapper(), journeyService, bureauChallengeOutreach);
+                eventPublisher, new ObjectMapper(), journeyService, bureauChallengeOutreach, accountAggregator);
         Field field = VerificationOutreachService.class.getDeclaredField("frontendBaseUrl");
         field.setAccessible(true);
         field.set(service, "https://dhanboost.com");
@@ -90,6 +91,51 @@ class VerificationOutreachServiceTest {
         v.setCheckType(type);
         v.setStatus(status);
         return v;
+    }
+
+    @Test
+    void bankAaLinkGoesToTheStandalonePageAtAnyLiveStageAndEmails() {
+        LoanApplication active = sanctioned();
+        active.setStatus(ApplicationStatus.ACTIVE);
+        when(applicationRepo.findById(APP)).thenReturn(Optional.of(active));
+        when(accountAggregator.enabled()).thenReturn(true);
+        when(verificationRepo.findByApplicationIdAndCheckType(APP, "BANK_AA"))
+                .thenReturn(Optional.of(row("BANK_AA", "FAIL")));
+        ActorContext.set(new CurrentActor("col-1", "Collector", "COLLECTION_EXECUTIVE"));
+
+        var link = service.share(APP, "BANK_AA", VerificationOutreachService.Channel.EMAIL);
+
+        assertThat(link.route()).isEqualTo("/bank-connect?appId=42");
+        assertThat(link.url()).isEqualTo("https://dhanboost.com/login?next=%2Fbank-connect%3FappId%3D42");
+        assertThat(link.willReopen()).isFalse();
+        ArgumentCaptor<VerificationStepLinkEvent> sent = ArgumentCaptor.forClass(VerificationStepLinkEvent.class);
+        verify(eventPublisher).publishEvent(sent.capture());
+        assertThat(sent.getValue().route()).isEqualTo("/bank-connect?appId=42");
+        verify(journeyService, never()).rewind(any(), any());
+    }
+
+    @Test
+    void bankAaLinkRefusedWhenConnectedClosedDisabledOrWrongRole() {
+        LoanApplication app = sanctioned();
+        when(applicationRepo.findById(APP)).thenReturn(Optional.of(app));
+        when(accountAggregator.enabled()).thenReturn(true);
+        when(verificationRepo.findByApplicationIdAndCheckType(APP, "BANK_AA"))
+                .thenReturn(Optional.of(row("BANK_AA", "PASS")));
+        assertThatThrownBy(() -> service.preview(APP, "BANK_AA")).hasFieldOrPropertyWithValue("code", "STEP_ALREADY_DONE");
+
+        app.setStatus(ApplicationStatus.CLOSED);
+        assertThatThrownBy(() -> service.preview(APP, "BANK_AA")).hasFieldOrPropertyWithValue("code", "STEP_LINK_NOT_ELIGIBLE");
+
+        when(accountAggregator.enabled()).thenReturn(false);
+        assertThatThrownBy(() -> service.preview(APP, "BANK_AA")).hasFieldOrPropertyWithValue("code", "AA_DISABLED");
+
+        for (String role : List.of("TELECALLER", "ACCOUNTANT", "RECOVERY_HEAD")) {
+            ActorContext.set(new CurrentActor("x", "X", role));
+            assertThatThrownBy(() -> service.preview(APP, "BANK_AA")).hasFieldOrPropertyWithValue("code", "FORBIDDEN_ROLE");
+        }
+        // Collections may send the AA link, but not the credit-journey links.
+        ActorContext.set(new CurrentActor("col-1", "Collector", "COLLECTION_HEAD"));
+        assertThatThrownBy(() -> service.preview(APP, "SELFIE")).hasFieldOrPropertyWithValue("code", "FORBIDDEN_ROLE");
     }
 
     @Test

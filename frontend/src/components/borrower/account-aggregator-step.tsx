@@ -14,13 +14,16 @@ const POLL_LIMIT = 45; // ~3 min, same budget as the DigiLocker screen
  * journey (`/loan/account-aggregator`). Same-tab redirect to Digitap's consent journey, which comes
  * back with `?returned=1`; our DB row is the truth, so we poll `aaStatus` rather than trust the URL.
  * After the max attempts the intake asks for bank statements instead; the offer simply lets them on.
+ * `standalone` is `/bank-connect`, the page staff link a customer to from Customer 360 at any stage of
+ * the file: no attempt cap, no fallback, and "connected" means the consent is live (PASS) — a statement
+ * fallback does not count there.
  */
 export function AccountAggregatorStep({
   mode,
   appId,
   onDone,
 }: {
-  mode: "intake" | "offer";
+  mode: "intake" | "offer" | "standalone";
   appId: number | null;
   onDone: () => void;
 }) {
@@ -32,6 +35,8 @@ export function AccountAggregatorStep({
   const [password, setPassword] = React.useState("");
   const done = React.useRef(onDone);
   done.current = onDone;
+  const standalone = mode === "standalone";
+  const isConnected = React.useCallback((v: AaView) => (standalone ? v.status === "PASS" : v.completed), [standalone]);
 
   React.useEffect(() => {
     if (appId == null) return;
@@ -62,7 +67,7 @@ export function AccountAggregatorStep({
       n += 1;
       const v = await load(() => verificationApi.aaStatus(appId));
       if (!v || !live) return;
-      if (v.completed) {
+      if (isConnected(v)) {
         stop();
         setPolling(false);
         setTimeout(() => done.current(), 600);
@@ -74,14 +79,16 @@ export function AccountAggregatorStep({
     t.id = setInterval(() => void tick(), POLL_MS);
     void tick();
     return () => { live = false; stop(); };
-  }, [appId]);
+  }, [appId, isConnected]);
 
   const connect = async () => {
     if (appId == null) return;
     setBusy(true);
     setError(undefined);
     try {
-      const base = `${window.location.origin}/${mode === "intake" ? "signup" : "loan"}/account-aggregator`;
+      const base = standalone
+        ? `${window.location.origin}/bank-connect?appId=${appId}`
+        : `${window.location.origin}/${mode === "intake" ? "signup" : "loan"}/account-aggregator`;
       // The backend appends returned=1&transID=%s&reqID=%s itself.
       const { url } = await verificationApi.aaInit(appId, base);
       window.location.assign(url);
@@ -109,7 +116,8 @@ export function AccountAggregatorStep({
     }
   };
 
-  const fallback = view?.fallbackAvailable && !view.completed && !polling;
+  const connected = view != null && isConnected(view);
+  const fallback = !standalone && view?.fallbackAvailable && !view.completed && !polling;
 
   return (
     <div className="form-card">
@@ -122,12 +130,29 @@ export function AccountAggregatorStep({
         on your bank&apos;s consent screen, and you can withdraw it any time. We only read your statement; we
         can never move money.
       </p>
+      <div className="mt-3 rounded border border-gold-soft bg-gold-50 px-3 py-2 text-sm text-ink">
+        <p className="font-semibold text-navy">Connect your salary account</p>
+        <p className="mt-0.5">
+          Please choose the account your salary is credited to
+          {view?.salaryBank || view?.salaryAccountLast4 ? (
+            <>
+              {" — "}
+              <span className="font-semibold">
+                {[view.salaryBank, view.salaryAccountLast4 ? `account ending ${view.salaryAccountLast4}` : null]
+                  .filter(Boolean)
+                  .join(", ")}
+              </span>
+            </>
+          ) : null}
+          . Connecting any other account can delay your loan.
+        </p>
+      </div>
 
       {polling ? (
         <p className="mt-4 flex items-center gap-2 text-sm text-muted">
           <Loader2 size={16} className="animate-spin" /> Confirming your bank connection…
         </p>
-      ) : view?.completed ? (
+      ) : connected ? (
         <>
           <p className="mt-4 flex items-center gap-2 text-sm font-semibold text-success-700">
             <CheckCircle2 size={16} /> Bank connected
@@ -171,7 +196,7 @@ export function AccountAggregatorStep({
           <button type="button" className="btn btn-primary mt-4" disabled={busy || appId == null || !view} onClick={() => void connect()}>
             {busy ? "Opening…" : "Connect bank account"}
           </button>
-          {view ? (
+          {view && !standalone ? (
             <p className="mt-2 flex items-center gap-1.5 text-xs text-muted">
               <ShieldCheck size={14} className="text-success-600" /> {view.attemptsLeft} attempt
               {view.attemptsLeft === 1 ? "" : "s"} left
