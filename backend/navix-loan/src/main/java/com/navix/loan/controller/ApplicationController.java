@@ -358,6 +358,7 @@ public class ApplicationController {
             @PathVariable Long id, @PathVariable String checkType) {
         requireStaff();
         rejectRecoveryAgency();
+        requireVisibleForAaLink(id, checkType);
         return ApiResponse.ok(verificationOutreach.preview(id, checkType));
     }
 
@@ -368,7 +369,18 @@ public class ApplicationController {
             @Valid @RequestBody ShareResumeLinkRequest req) {
         requireStaff();
         rejectRecoveryAgency();
+        requireVisibleForAaLink(id, checkType);
         return ApiResponse.ok(verificationOutreach.share(id, checkType, req.channel()));
+    }
+
+    /**
+     * The AA link is also sendable by Collections, whose executives are case-scoped: keep the sender to
+     * customers in their own book (404 otherwise), the same rule as {@link #sendReminder}.
+     */
+    private void requireVisibleForAaLink(Long id, String checkType) {
+        if ("BANK_AA".equalsIgnoreCase(checkType == null ? null : checkType.trim())) {
+            customerService.assertVisible(flow.customerIdOf(id));
+        }
     }
 
     /** Staff-only credit brief: 1–5★ rating + categorized bureau facts + the CREDIT_BRIEF PDF doc id. */

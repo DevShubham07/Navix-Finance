@@ -105,4 +105,16 @@ class ApplicationStaffScopeTest {
         }
         org.mockito.Mockito.verifyNoInteractions(verification, mandates);
     }
+
+    @Test
+    void aaLinkIs404OutsideTheSendersBook() {
+        ActorContext.set(new CurrentActor("31", "Col", "COLLECTION_EXECUTIVE"));
+        when(flow.customerIdOf(5L)).thenReturn(50L);
+        doThrow(new ResourceNotFoundException("Customer", "50")).when(customers).assertVisible(50L);
+
+        assertThatThrownBy(() -> controller.resumeLinkPreview(5L, "BANK_AA")).isInstanceOf(ResourceNotFoundException.class);
+        assertThatThrownBy(() -> controller.shareResumeLink(5L, "bank_aa",
+                new com.navix.loan.dto.ApplicationDtos.ShareResumeLinkRequest(VerificationOutreachService.Channel.EMAIL)))
+                .isInstanceOf(ResourceNotFoundException.class);
+    }
 }

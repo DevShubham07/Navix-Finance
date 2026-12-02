@@ -1720,7 +1720,7 @@ export interface AaReport {
   duration_in_month?: number; dg_report_version?: string; multiple_accounts_found?: string; status?: string;
   request_level_summary_var?: Record<string, AaNum>;
   /** Added server-side for the name / salary-account checks. */
-  navix_pan_name?: string | null; navix_salary_bank?: string | null; navix_salary_account_last4?: string | null;
+  navix_pan_name?: string | null; navix_pan_name_source?: "PAN" | "PROFILE" | null; navix_salary_bank?: string | null; navix_salary_account_last4?: string | null;
   navix_name_match_threshold?: number;
   banks?: Array<{ bank?: string; source_bank_id?: string; accounts?: AaAccount[]; bank_level_summary_var?: Record<string, AaNum> }>;
 }

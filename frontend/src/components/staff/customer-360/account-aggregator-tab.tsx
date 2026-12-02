@@ -131,6 +131,13 @@ export function AccountAggregatorTab({ detail, applicationId }: TabCtx) {
           ))}
         </div>
       ) : null}
+      {applicationId != null && appId !== applicationId && withAa.length > 0 && views[appIds.indexOf(applicationId)]?.data?.status !== "PASS" ? (
+        // A reborrow does not carry the consent: the file in view has none even though an older one does.
+        <div className="flex flex-wrap items-center gap-2 rounded border border-warning-800 bg-warning-50 p-2 text-sm">
+          <span>Application #{applicationId} (in view) has no bank connection; showing #{appId}.</span>
+          <span className="ml-auto"><SendAaLinkButton applicationId={applicationId} /></span>
+        </div>
+      ) : null}
       <ConsentAndReports applicationId={appId} />
     </div>
   );
@@ -590,10 +597,10 @@ function AccountChecks({ a, r }: { a: AaAccount; r: AaReport }) {
     <div className="grid gap-2 md:grid-cols-2">
       <div className={`rounded border p-2 text-sm ${a.navix_name_matched ? "border-success-600 bg-success-50" : a.navix_name_match != null ? "border-warning-800 bg-warning-50" : "border-line bg-grey-50"}`}>
         <div className="mb-1 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted">
-          <UserCheck size={14} /> Name match · PAN vs bank
+          <UserCheck size={14} /> Name match · {r.navix_pan_name_source === "PROFILE" ? "profile" : "PAN"} vs bank
           <span className="ml-auto"><MatchPill score={a.navix_name_match} threshold={r.navix_name_match_threshold} /></span>
         </div>
-        <div>PAN: <b>{txt(r.navix_pan_name)}</b></div>
+        <div>{r.navix_pan_name_source === "PROFILE" ? "Profile name (no PAN name on file)" : "PAN"}: <b>{txt(r.navix_pan_name)}</b></div>
         <div>Account holder: <b>{txt(holder)}</b></div>
         {a.navix_name_match == null ? (
           <div className="mt-1 text-xs text-muted">No PAN name or holder name to compare.</div>

@@ -332,7 +332,9 @@ public class AccountAggregatorService {
                 o.remove(List.of("source_report", "aa_pdf_report_url"));
             }
             CustomerProfile profile = profiles.findByApplicationId(appId).orElse(null);
-            String panName = panName(appId, profile);
+            String panFromCheck = rows.findByApplicationIdAndCheckType(appId, ApplicationVerificationService.PAN)
+                    .map(this::read).map(m -> text(m.get("fullName"))).orElse(null);
+            String panName = panFromCheck != null ? panFromCheck : profile == null ? null : text(profile.getFullName());
             String salaryLast4 = profile == null ? null : last4(profile.getSalaryAccountNumber());
             String salaryIfsc = profile == null ? null : profile.getSalaryIfsc();
             for (JsonNode bank : root.path("banks")) {
@@ -345,6 +347,7 @@ public class AccountAggregatorService {
             }
             if (root instanceof com.fasterxml.jackson.databind.node.ObjectNode o) {
                 o.put("navix_pan_name", panName);
+                o.put("navix_pan_name_source", panFromCheck != null ? "PAN" : panName != null ? "PROFILE" : null);
                 o.put("navix_salary_bank", profile == null ? null : profile.getSalaryBank());
                 o.put("navix_salary_account_last4", salaryLast4);
                 o.put("navix_name_match_threshold", ApplicationVerificationService.NAME_MATCH_THRESHOLD);
@@ -383,13 +386,6 @@ public class AccountAggregatorService {
                     || salaryIfsc.substring(0, 4).equalsIgnoreCase(aaIfsc.substring(0, 4));
             acct.put("navix_salary_account_match", sameBank && salaryLast4.equals(aaLast4));
         }
-    }
-
-    /** The PAN-verified name (the PAN check's {@code derived.fullName}), else the profile's name. */
-    private String panName(Long appId, CustomerProfile profile) {
-        String fromPan = rows.findByApplicationIdAndCheckType(appId, ApplicationVerificationService.PAN)
-                .map(this::read).map(m -> text(m.get("fullName"))).orElse(null);
-        return fromPan != null ? fromPan : profile == null ? null : text(profile.getFullName());
     }
 
     /** Last four digits of an account number, masked ("XXXX5165") or not; null when it has fewer. */
