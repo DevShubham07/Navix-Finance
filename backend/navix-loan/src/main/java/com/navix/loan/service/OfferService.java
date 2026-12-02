@@ -74,6 +74,7 @@ public class OfferService {
     private final MandateService mandateService;
     private final com.navix.common.featureflag.FeatureFlagService featureFlags;
     private final ApplicationVerificationRepository verificationRepo;
+    private final AccountAggregatorService accountAggregator;
 
     @Value("${navix.grievance.officer-name:Lalit Kumar}")
     private String grievanceOfficerName;
@@ -389,17 +390,34 @@ public class OfferService {
         Instant lockedUntil = pennyDropGuard.lockedUntil(app.getCustomerId()).orElse(null);
         String account = firstNonBlank(app.getDisbursalAccountNumber(), p != null ? p.getSalaryAccountNumber() : null);
         String ifsc = firstNonBlank(app.getDisbursalIfsc(), p != null ? p.getSalaryIfsc() : null);
-        boolean reusable = Boolean.TRUE.equals(app.getDisbursalAccountVerified())
-                && matches(account, ifsc, app.getDisbursalAccountNumber(), app.getDisbursalIfsc());
+        String holder = firstNonBlank(app.getDisbursalHolderName(), p != null ? p.getFullName() : null);
+        String bank = firstNonBlank(app.getDisbursalBank(), p != null ? p.getSalaryBank() : null);
+        boolean aaRequired = accountAggregator.payoutLockOn();
+        List<AccountAggregatorService.VerifiedAccount> aaAccounts = aaRequired
+                ? accountAggregator.verifiedAccounts(app.getCustomerId()) : List.of();
+        if (aaRequired && !aaAccounts.isEmpty() && !matchesAa(aaAccounts, digits(account), ifsc)) {
+            // The account on file is not one the customer connected: offer the AA account instead, and let
+            // them type its full number (AA only gives the last 4 digits).
+            AccountAggregatorService.VerifiedAccount first = aaAccounts.get(0);
+            account = null;
+            ifsc = first.ifsc();
+            bank = firstNonBlank(first.bank(), bank);
+            holder = firstNonBlank(first.holderName(), holder);
+        }
+        boolean reusable = account != null && Boolean.TRUE.equals(app.getDisbursalAccountVerified())
+                && matches(digits(account), ifsc == null ? "" : ifsc.trim().toUpperCase(),
+                        app.getDisbursalAccountNumber(), app.getDisbursalIfsc());
         return new DisbursalAccountView(
                 account,
                 ifsc,
-                firstNonBlank(app.getDisbursalHolderName(), p != null ? p.getFullName() : null),
-                firstNonBlank(app.getDisbursalBank(), p != null ? p.getSalaryBank() : null),
+                holder,
+                bank,
                 reusable,
                 !reusable,
                 lockedUntil,
-                pennyDropGuard.remainingAttempts(app.getCustomerId()));
+                pennyDropGuard.remainingAttempts(app.getCustomerId()),
+                aaRequired,
+                aaAccounts);
     }
 
     /**
@@ -424,6 +442,23 @@ public class OfferService {
         if (account.length() < 6 || ifsc.length() != 11) {
             throw new BusinessException("ACCOUNT_INVALID",
                     "Invalid account details, please enter the bank details again.");
+        }
+
+        // BRE aa-payout-lock: the money goes only to an account the customer connected through the Account
+        // Aggregator. Checked before anything else (the reuse shortcut, the strikes lock, both branches), and a
+        // refusal here is ours, not a failed penny drop: no provider call and no strike.
+        if (accountAggregator.payoutLockOn()) {
+            List<AccountAggregatorService.VerifiedAccount> aa = accountAggregator.verifiedAccounts(app.getCustomerId());
+            if (aa.isEmpty()) {
+                throw new BusinessException("AA_REQUIRED",
+                        "Please connect your salary account through the Account Aggregator first.");
+            }
+            if (!matchesAa(aa, account, ifsc)) {
+                throw new BusinessException("ACCOUNT_NOT_AA",
+                        "The loan can only be paid into the bank account you connected (ending "
+                                + String.join(" / ", aa.stream().map(AccountAggregatorService.VerifiedAccount::last4).toList())
+                                + "). Please enter that account's details.");
+            }
         }
 
         CustomerProfile p = profileRepo.findByApplicationId(appId).orElse(null);
@@ -679,6 +714,10 @@ public class OfferService {
             return false;
         }
         return account.equals(ref) && ifsc.equals(refIfsc.trim().toUpperCase());
+    }
+
+    private static boolean matchesAa(List<AccountAggregatorService.VerifiedAccount> aa, String account, String ifsc) {
+        return aa.stream().anyMatch(x -> AccountAggregatorService.sameAccount(x, account, ifsc));
     }
 
     private static String firstNonBlank(String a, String b) {

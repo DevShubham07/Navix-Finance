@@ -61,7 +61,8 @@ class MandateJourneyTest {
     void setUp() {
         offer = new OfferService(applicationRepo, profileRepo, referenceRepo, pennyDropGuard, documentRepo,
                 verification, flow, journeyMock, changeLogger, letterRenderer, storage, new LoanMath(),
-                mandateService, org.mockito.Mockito.mock(com.navix.common.featureflag.FeatureFlagService.class), verificationRepo);
+                mandateService, org.mockito.Mockito.mock(com.navix.common.featureflag.FeatureFlagService.class), verificationRepo,
+                org.mockito.Mockito.mock(AccountAggregatorService.class));
         journey = new JourneyService(applicationRepo, profileRepo, verificationRepo, referenceRepo,
                 documentRepo, mandateService, org.mockito.Mockito.mock(AccountAggregatorService.class));
 

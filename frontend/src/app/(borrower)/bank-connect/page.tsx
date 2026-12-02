@@ -19,12 +19,14 @@ function BankConnectInner() {
   const session = useBorrowerSession();
   const raw = Number(params.get("appId"));
   const appId = Number.isFinite(raw) && raw > 0 ? raw : null;
+  // then=payout: sent here from the disbursal-account step, which needs the connection to pay out.
+  const toPayout = params.get("then") === "payout";
 
   React.useEffect(() => {
     if (session.isLoading || session.data) return;
-    const here = `/bank-connect${appId != null ? `?appId=${appId}` : ""}`;
+    const here = `/bank-connect${appId != null ? `?appId=${appId}${toPayout ? "&then=payout" : ""}` : ""}`;
     router.replace(`/login?next=${encodeURIComponent(here)}`);
-  }, [session.isLoading, session.data, appId, router]);
+  }, [session.isLoading, session.data, appId, toPayout, router]);
 
   if (session.isLoading || !session.data) {
     return (
@@ -42,7 +44,7 @@ function BankConnectInner() {
   }
   return (
     <div className="container max-w-content py-10">
-      <AccountAggregatorStep mode="standalone" appId={appId} onDone={() => router.push("/dashboard")} />
+      <AccountAggregatorStep mode="standalone" appId={appId} onDone={() => router.push(toPayout ? "/loan/disbursal-account" : "/dashboard")} />
     </div>
   );
 }

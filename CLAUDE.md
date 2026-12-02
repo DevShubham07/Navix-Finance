@@ -380,9 +380,13 @@ Seam: `frontend/src/lib/api/live-journey.ts`. The borrower can only call borrowe
    sessions/24 h) → `references` (two; OTP-confirmed when `reference-otp` is on) → `summary` →
    `selfie` (Digitap Face Liveness v4, Signzy liveness fallback; never blocks) → `address` (geolocation
    reverse-geocode, **mandatory** — no typed fallback; `LOCATION_REQUIRED` without coordinates) → `sanction-letter` (KFS PDF + Aadhaar eSign redirect, drawn
-   signature fallback) → `sanctioned` 🎉 → `disbursal-account` (confirm the salary account or enter a
-   new one — either way a ₹1 penny drop runs unless this account was already verified on the file;
-   3 fails, provider errors included, = 12 h lock; cancelled-cheque/passbook fallback) → `mandate` (Digio, only when
+   signature fallback) → `sanctioned` 🎉 → `disbursal-account` (₹1 penny drop unless this account was already
+   verified on the file; 3 fails, provider errors included, = 12 h lock; cancelled-cheque/passbook fallback.
+   **AA payout lock** (`bre-aa-payout-lock`, default on, only while `aa-enabled` is on): the payout account
+   must be one in the customer's newest PASS AA consent on any file (last 4 + IFSC bank code — AA numbers
+   are masked; the borrower types the full number); none → `AA_REQUIRED` + a "Connect my bank" card
+   (`/bank-connect?appId=N&then=payout`); another account → `ACCOUNT_NOT_AA`, no strike; no "different
+   account" option. With the rule off: confirm the salary account or enter a new one, as before) → `mandate` (Digio, only when
    `digio-mandate` is on and no usable UMRN).
 6. **Track** — `/loan/status` polls the status + audit trail.
 7. **Active loan** — `/dashboard` shows net disbursed, the salary-linked **due date**, total repayable.
@@ -483,7 +487,8 @@ sidebar and Cmd/Ctrl+K search):
   `/staff/customers/[id]`, 22 tabs: Customer, Loan, Disbursal, Repayment, Collections, Third-party
   logs, Banking, Account Aggregator (consent, CT003 pulls and the stored Digitap type3 report rendered —
   `GET /api/applications/{id}/verify/aa/report/{txnId}`, staff roles only, trimmed server-side, annotated
-  with the holder-vs-PAN name match and a salary-account check; "Send link to customer" = resume link
+  with the holder-vs-PAN name match and a salary-account check; "Check balance (CT035)" = a periodic pull
+  with `template=CT035`, once per IST day, only when the consent carries CT035; "Send link to customer" = resume link
   check `BANK_AA` → `/login?next=/bank-connect?appId=N`, a standalone borrower page usable at any live
   stage, sendable by credit, collections and ADMIN), Credit report, BRE, AI Analyzer, Journey, References, Documents, Addresses, Dedupe,
   Communication, Activity, Sanction, Follow-ups, Mandate, Verifications), all applications,
@@ -682,6 +687,7 @@ contiguous, applied on boot. Each file's header comment explains *why*; the inde
 | `bre-aadhaar-duplicate-reject`, `bre-aadhaar-duplicate-sanction-block` | no row | **on** | duplicate-Aadhaar auto-reject at submit-kyc; sanction refusal while unresolved |
 | `bre-past-delinquency-reject` | no row | **on** | reborrow auto-reject on a late/unpaid history |
 | `bre-pincode-blocked-reject` | no row | **on** | NEW customer whose verified pin (PAN zip, DigiLocker Aadhaar, geolocation address) is in `blocked_pincode` (V105, ADMIN-edited on the BRE tab) → permanent `PINCODE_BLOCKED` |
+| `bre-aa-payout-lock` | no row | **on** | payout only to an AA-verified account (only while `bre-aa-enabled` is on) |
 | `bre-reborrow-auto-sanction` | no row | **on** | clean reborrow lands on SANCTIONED (off → credit queue, action `REBORROW_CREDIT_REVIEW`) |
 | `bre-advisory-<rule>` (10) | no row | **on** | Customer-360 advisory BRE rules, evaluated in the browser |
 | `admin-messaging` | off | off | customer messaging, templates writes, discount offers |

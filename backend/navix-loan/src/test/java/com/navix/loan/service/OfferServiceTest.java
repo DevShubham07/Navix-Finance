@@ -65,6 +65,7 @@ class OfferServiceTest {
     @Mock private DocumentStoragePort storage;
     @Mock private MandateService mandateService;
     @Mock private com.navix.loan.repository.ApplicationVerificationRepository verificationRepo;
+    @Mock private AccountAggregatorService accountAggregator;
 
     private OfferService offer;
     private LoanApplication app;
@@ -74,7 +75,8 @@ class OfferServiceTest {
     void setUp() {
         offer = new OfferService(applicationRepo, profileRepo, referenceRepo, pennyDropGuard,
                 documentRepo, verification, flow, journey, changeLogger, letterRenderer, storage, new LoanMath(), mandateService,
-                org.mockito.Mockito.mock(com.navix.common.featureflag.FeatureFlagService.class), verificationRepo);
+                org.mockito.Mockito.mock(com.navix.common.featureflag.FeatureFlagService.class), verificationRepo,
+                accountAggregator);
 
         app = new LoanApplication();
         app.setId(APP);
@@ -442,6 +444,73 @@ class OfferServiceTest {
 
         assertThat(app.getDisbursalAccountChanged()).isTrue();
         verify(verification).verifyPennyDrop(eq(APP), eq("777766665555"), eq("AXIS0001111"), anyBoolean());
+    }
+
+    private static AccountAggregatorService.VerifiedAccount aaAcct(String last4, String ifsc) {
+        return new AccountAggregatorService.VerifiedAccount("HDFC Bank", "XXXXXXXX" + last4, last4, ifsc, "ASHA KUMARI");
+    }
+
+    @Test
+    void payoutLockWithNoAaConnectionRefusesWithoutAProviderCallOrStrike() {
+        app.setAmountRequested(1_500_000L);
+        when(accountAggregator.payoutLockOn()).thenReturn(true);
+        when(accountAggregator.verifiedAccounts(CUSTOMER)).thenReturn(List.of());
+
+        assertThatThrownBy(() -> offer.confirmDisbursalAccount(APP,
+                new DisbursalAccountRequest("123456789012", "HDFC0001234", null, null, false)))
+                .isInstanceOf(BusinessException.class).hasFieldOrPropertyWithValue("code", "AA_REQUIRED");
+        verify(verification, never()).verifyPennyDrop(any(), anyString(), anyString(), anyBoolean());
+        verify(pennyDropGuard, never()).record(any(), any(), anyString(), anyString(), anyBoolean(), any());
+        verify(flow, never()).acceptOffer(any(), any());
+    }
+
+    @Test
+    void payoutLockRefusesAnotherAccountEvenAVerifiedOneOrByChequeWithoutAStrike() {
+        app.setAmountRequested(1_500_000L);
+        app.setDisbursalAccountNumber("999988887777");      // carried over and verified, but not the AA account
+        app.setDisbursalIfsc("ICIC0004321");
+        app.setDisbursalAccountVerified(true);
+        when(accountAggregator.payoutLockOn()).thenReturn(true);
+        when(accountAggregator.verifiedAccounts(CUSTOMER)).thenReturn(List.of(aaAcct("9012", "HDFC0001234")));
+
+        assertThatThrownBy(() -> offer.confirmDisbursalAccount(APP,
+                new DisbursalAccountRequest("999988887777", "ICIC0004321", null, null, false)))
+                .isInstanceOf(BusinessException.class).hasFieldOrPropertyWithValue("code", "ACCOUNT_NOT_AA");
+        assertThatThrownBy(() -> offer.confirmDisbursalAccount(APP,
+                new DisbursalAccountRequest("555566667777", "HDFC0001234", null, null, true)))   // cheque, same bank, other account
+                .isInstanceOf(BusinessException.class).hasFieldOrPropertyWithValue("code", "ACCOUNT_NOT_AA");
+        verify(verification, never()).verifyPennyDrop(any(), anyString(), anyString(), anyBoolean());
+        verify(pennyDropGuard, never()).record(any(), any(), anyString(), anyString(), anyBoolean(), any());
+        verify(flow, never()).acceptOffer(any(), any());
+    }
+
+    @Test
+    void payoutLockStillPennyDropsTheAaAccount() {
+        app.setAmountRequested(1_500_000L);
+        when(accountAggregator.payoutLockOn()).thenReturn(true);
+        when(accountAggregator.verifiedAccounts(CUSTOMER)).thenReturn(List.of(aaAcct("9012", "HDFC0009999")));
+        when(verification.verifyPennyDrop(eq(APP), eq("123456789012"), eq("HDFC0001234"), eq(true))).thenReturn(pass());
+
+        offer.confirmDisbursalAccount(APP,
+                new DisbursalAccountRequest("123456789012", "HDFC0001234", "Asha Kumari", null, false));
+
+        verify(verification).verifyPennyDrop(eq(APP), eq("123456789012"), eq("HDFC0001234"), eq(true));
+        assertThat(app.getDisbursalAccountVerified()).isTrue();
+        verify(flow).acceptOffer(APP, 1_500_000L);
+    }
+
+    @Test
+    void payoutLockViewOffersTheAaAccountWhenTheSalaryAccountIsAnotherOne() {
+        when(accountAggregator.payoutLockOn()).thenReturn(true);
+        when(accountAggregator.verifiedAccounts(CUSTOMER)).thenReturn(List.of(aaAcct("5165", "SBIN0001111")));
+
+        var view = offer.disbursalAccount(APP);
+
+        assertThat(view.aaRequired()).isTrue();
+        assertThat(view.accountNumber()).isNull();            // they type the AA account's full number
+        assertThat(view.ifsc()).isEqualTo("SBIN0001111");
+        assertThat(view.aaAccounts()).hasSize(1);
+        assertThat(view.verified()).isFalse();
     }
 
     @Test

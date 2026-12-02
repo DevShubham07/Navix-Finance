@@ -84,7 +84,10 @@ public final class OfferDtos {
             boolean verified,
             boolean pennyDropRequired,
             Instant lockedUntil,
-            int attemptsLeft) {
+            int attemptsLeft,
+            /* BRE aa-payout-lock on: only an account in aaAccounts may be confirmed (empty = connect first). */
+            boolean aaRequired,
+            java.util.List<com.navix.loan.service.AccountAggregatorService.VerifiedAccount> aaAccounts) {
     }
 
     /**
