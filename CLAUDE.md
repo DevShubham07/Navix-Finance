@@ -477,7 +477,7 @@ sidebar and Cmd/Ctrl+K search):
   `GET /api/applications/{id}/verify/aa/report/{txnId}`, staff roles only, trimmed server-side), Credit report, BRE, AI Analyzer, Journey, References, Documents, Addresses, Dedupe,
   Communication, Activity, Sanction, Follow-ups, Mandate, Verifications), all applications,
   rejections, **Account Aggregator register** (`/staff/account-aggregator`, every AA consent attempt —
-  `GET /api/applications/aa-connections`, credit/collections/ADMIN), onboarding waitlist, blocklist, customer messages, templates. **Blocklist and
+  `GET /api/applications/aa-connections`, Credit Head / Collection Head / ADMIN), onboarding waitlist, blocklist, customer messages, templates. **Blocklist and
   "Block customer" are one block (V103):** a customer is blocked for new applications and reborrows
   when they hold a `BLOCKED_BY_STAFF` row **or** any of their identifiers (login + profile mobile,
   PAN, Aadhaar, salary / payout account — `CustomerBlocklistKeys`) is an active `blocklist_entry`

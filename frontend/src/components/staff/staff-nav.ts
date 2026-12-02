@@ -157,8 +157,9 @@ export const NAV: NavGroup[] = [
         label: "Account Aggregator",
         href: "/staff/account-aggregator",
         Icon: Landmark,
-        // Mirrors AccountAggregatorService.STAFF_ROLES; the recovery agency holds collections:* but is refused.
-        perm: ["kyc:approve", "loan:approve", "collections:manage", "collections:interact"],
+        // Mirrors AccountAggregatorService.REGISTER_ROLES (Heads + ADMIN — a whole-book list); the
+        // recovery agency holds collections:manage but is refused.
+        perm: ["loan:approve", "collections:manage"],
         hideFor: ["RECOVERY_HEAD", "RECOVERY_EXECUTIVE"],
       },
       { label: "Onboarding waitlist", href: "/staff/admin/waitlist", Icon: Users, perm: "waitlist:view" },

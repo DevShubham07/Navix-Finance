@@ -41,7 +41,7 @@ export default function AccountAggregatorRegisterPage() {
   }, [all, status, search]);
 
   if (q.error instanceof ApplicationApiError && q.error.code === "FORBIDDEN_ROLE") {
-    return <NoAccessNotice message="Account Aggregator data is limited to credit, collections and admin roles." />;
+    return <NoAccessNotice message="The Account Aggregator register is for the Credit Head, Collection Head and Admin." />;
   }
   const pages = Math.max(1, Math.ceil(rows.length / PAGE));
   const p = Math.min(page, pages - 1);

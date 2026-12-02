@@ -61,6 +61,8 @@ public class AccountAggregatorService {
     /** Roles that may see AA detail and pull on demand. Everyone else (DSA, TELECALLER, …) is refused. */
     public static final Set<String> STAFF_ROLES = Set.of(
             "ADMIN", "CREDIT_HEAD", "CREDIT_EXECUTIVE", "COLLECTION_HEAD", "COLLECTION_EXECUTIVE");
+    /** The whole-book register is for Heads and ADMIN; executives see only the files they work on. */
+    public static final Set<String> REGISTER_ROLES = Set.of("ADMIN", "CREDIT_HEAD", "COLLECTION_HEAD");
 
     private static final String PASS = ApplicationVerificationService.PASS;
     private static final String REVIEW = ApplicationVerificationService.REVIEW;
@@ -272,11 +274,11 @@ public class AccountAggregatorService {
                                Instant createdAt, Instant updatedAt) {
     }
 
-    /** Plain read (no provider call) of the newest 500 AA rows. Staff roles only. */
+    /** Plain read (no provider call) of the newest 500 AA rows. Heads and ADMIN only. */
     public List<AaConnection> connections() {
         CurrentActor actor = ActorContext.get();
-        if (actor == null || !STAFF_ROLES.contains(actor.role())) {
-            throw new BusinessException("FORBIDDEN_ROLE", "The Account Aggregator register requires a credit or collections role");
+        if (actor == null || !REGISTER_ROLES.contains(actor.role())) {
+            throw new BusinessException("FORBIDDEN_ROLE", "The Account Aggregator register is for the Credit Head, Collection Head and ADMIN");
         }
         List<ApplicationVerification> found = rows.findTop500ByCheckTypeOrderByUpdatedAtDesc(BANK_AA);
         List<Long> ids = found.stream().map(ApplicationVerification::getApplicationId).distinct().toList();

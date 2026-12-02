@@ -316,6 +316,19 @@ class AccountAggregatorServiceTest {
     }
 
     @Test
+    void registerIsHeadsAndAdminOnly() {
+        for (String role : List.of("BORROWER", "DSA", "CREDIT_EXECUTIVE", "COLLECTION_EXECUTIVE", "RECOVERY_HEAD", "ACCOUNTANT")) {
+            as(role);
+            assertThatThrownBy(() -> service.connections()).hasFieldOrPropertyWithValue("code", "FORBIDDEN_ROLE");
+        }
+        when(rows.findTop500ByCheckTypeOrderByUpdatedAtDesc("BANK_AA")).thenReturn(List.of());
+        for (String role : List.of("ADMIN", "CREDIT_HEAD", "COLLECTION_HEAD")) {
+            as(role);
+            assertThat(service.connections()).isEmpty();
+        }
+    }
+
+    @Test
     void pullSurfacesDigitapErrorCode() {
         service.init(APP, RETURN);
         when(port.statusCheck("777", null)).thenReturn(new AccountAggregatorPort.Status("ReportGenerated", "da1"));
