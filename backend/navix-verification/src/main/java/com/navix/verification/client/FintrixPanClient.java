@@ -10,6 +10,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.navix.verification.config.VerificationClientConfig;
 import com.navix.verification.dto.FintrixDtos.PanRequest;
 import com.navix.verification.dto.FintrixDtos.PanResponse;
+import com.navix.verification.exception.VerificationException;
+import com.navix.verification.support.ProviderCallLog;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -47,6 +49,20 @@ public class FintrixPanClient {
     public PanResponse verify(String pan, String clientRef) {
         JsonNode root = post(fintrix, ENDPOINT, new PanRequest(pan, ref(clientRef)));
         JsonNode data = root.path("data");
+        if (!data.isObject() || data.isEmpty()) {
+            // No record at all is not an answer. Production sent {"detail":"production access not
+            // enabled for this client…","success":true} and {"statusCode":401,"error":"Service Under
+            // Maintenance",…} at HTTP 200 (2026-11-30 .. 12-02): read as an answer, `status` was null,
+            // so a genuine PAN was recorded FAIL "PAN not valid", the profile got no name, and the
+            // bureau pull and UAN lookup that depend on that name were skipped or rejected. Fail the
+            // call instead so the check lands in REVIEW as "provider unavailable".
+            String said = firstText(root, "detail", "error", "message", "error_message");
+            String failure = "Fintrix pan_comprehensive returned no data"
+                    + (said == null ? "" : ": " + said);
+            ProviderCallLog.failLast(failure);
+            throw new VerificationException(failure, null, 200, ENDPOINT, null,
+                    said == null ? "no data" : (said.length() <= 180 ? said : said.substring(0, 180)));
+        }
         JsonNode address = data.path("address");
         return new PanResponse(
                 text(root.path("transaction_id")),
@@ -62,5 +78,15 @@ public class FintrixPanClient {
                 text(data.path("doi")),
                 text(address.path("state")),
                 text(address.path("zip")));
+    }
+
+    private static String firstText(JsonNode root, String... fields) {
+        for (String field : fields) {
+            String value = text(root.path(field));
+            if (value != null && !value.isBlank()) {
+                return value;
+            }
+        }
+        return null;
     }
 }

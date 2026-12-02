@@ -122,4 +122,38 @@ class FintrixPanClientTest {
         assertThatThrownBy(() -> new FintrixPanClient(b.restClient()).verify("", "app-1"))
                 .isInstanceOf(VerificationException.class);
     }
+
+    /**
+     * Production, 2026-12-01: HTTP 200, {@code success:true}, no {@code data}. Read as an answer it
+     * recorded a genuine PAN as "not valid"; it must fail the call so the check goes to REVIEW.
+     */
+    @Test
+    void noDataAtHttp200Throws_productionAccessNotEnabled() {
+        Bound b = bind(BASE);
+        b.server().expect(requestTo(BASE + "/pan_comprehensive"))
+                .andRespond(withSuccess("""
+                        {"detail":"production access not enabled for this client. Use X-Sandbox: true for sandbox testing, or contact your TruLens account manager to enable production.",
+                         "success":true,"request_id":"TXN-PROD-01M8TFJ6","transaction_id":"TXN-PROD-01M8TFJ6"}
+                        """, MediaType.APPLICATION_JSON));
+
+        assertThatThrownBy(() -> new FintrixPanClient(b.restClient()).verify("QVEPS0901K", "app-1"))
+                .isInstanceOf(VerificationException.class)
+                .hasMessageContaining("production access not enabled");
+    }
+
+    /** Production, 2026-11-30: a maintenance notice at HTTP 200, again with no {@code data}. */
+    @Test
+    void noDataAtHttp200Throws_serviceUnderMaintenance() {
+        Bound b = bind(BASE);
+        b.server().expect(requestTo(BASE + "/pan_comprehensive"))
+                .andRespond(withSuccess("""
+                        {"statusCode":401,"error":"Service Under Maintenance",
+                         "message":"This service is temporarily under maintenance. Please try again later.",
+                         "transaction_id":"TXN-d6292bf1","success":true,"request_id":"TXN-PROD-01M8NV02"}
+                        """, MediaType.APPLICATION_JSON));
+
+        assertThatThrownBy(() -> new FintrixPanClient(b.restClient()).verify("QVEPS0901K", "app-1"))
+                .isInstanceOf(VerificationException.class)
+                .hasMessageContaining("Service Under Maintenance");
+    }
 }
