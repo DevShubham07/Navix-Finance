@@ -10,7 +10,7 @@ import { NoAccessNotice } from "@/components/staff/live-pipeline";
 import { ApplicationApiError, staffApi, type AaConnection } from "@/lib/api/applications";
 import { formatDateTime } from "@/lib/utils";
 import { Dialog, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { ReportView } from "@/components/staff/customer-360/account-aggregator-tab";
+import { ReportView } from "@/components/staff/customer-360/aa-report-view";
 
 const STATUSES = ["ALL", "PASS", "PENDING", "FAIL", "REVIEW"] as const;
 const LABEL: Record<string, string> = {

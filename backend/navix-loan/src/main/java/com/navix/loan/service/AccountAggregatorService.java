@@ -94,7 +94,11 @@ public class AccountAggregatorService {
      */
     public record AaView(boolean enabled, String status, int attempts, int maxAttempts, int attemptsLeft,
                          boolean fallbackAvailable, boolean completed, Map<String, Object> summary,
-                         List<Object> pulls, String salaryBank, String salaryAccountLast4) {
+                         List<Object> pulls, String salaryBank, String salaryAccountLast4, List<?> templates) {
+    }
+
+    /** One bank account the customer connected through the Account Aggregator (AA numbers are masked). */
+    public record VerifiedAccount(String bank, String maskedAccount, String last4, String ifsc, String holderName) {
     }
 
     public record AaLink(String url) {
@@ -227,6 +231,19 @@ public class AccountAggregatorService {
 
     /** On-demand periodic CT003 pull against the borrower's existing consent. Credit, Collections, ADMIN. */
     public AaView pull(Long appId) {
+        return pull(appId, "CT003");
+    }
+
+    /**
+     * On-demand periodic pull: {@code CT003} (loan monitoring, a fresh statement) or {@code CT035} (loan
+     * collection, the balance; Digitap allows one a day). Same pull, status, retrieve cycle; only the
+     * template differs (integration guide section 8). The consent must carry that template.
+     */
+    public AaView pull(Long appId, String template) {
+        String tpl = template == null || template.isBlank() ? "CT003" : template.trim().toUpperCase();
+        if (!tpl.equals("CT003") && !tpl.equals("CT035")) {
+            throw new BusinessException("AA_BAD_TEMPLATE", "Only CT003 or CT035 can be pulled");
+        }
         CurrentActor actor = ActorContext.get();
         if (actor == null || !STAFF_ROLES.contains(actor.role())) {
             throw new BusinessException("FORBIDDEN_ROLE", "Pulling a bank statement requires a credit or collections role");
@@ -237,19 +254,23 @@ public class AccountAggregatorService {
             v = refresh(appId, v);
         }
         Map<String, Object> d = v == null ? Map.of() : read(v);
-        if (v == null || !PASS.equals(v.getStatus()) || !templates(d).contains("CT003")
+        if (v == null || !PASS.equals(v.getStatus()) || !templates(d).contains(tpl)
                 || text(d.get("mainTxnId")) == null) {
-            throw new BusinessException("AA_NO_CONSENT", "This customer has no active periodic (CT003) consent");
+            throw new BusinessException("AA_NO_CONSENT", "This customer's consent does not include " + tpl
+                    + (tpl.equals("CT035") ? " (the balance check). Only consents given while the CT035 template was on carry it." : ""));
         }
         List<Map<String, Object>> pulls = pulls(d);
         if (pulls.stream().anyMatch(x -> PENDING.equals(x.get("status")))) {
             throw new BusinessException("AA_PULL_IN_PROGRESS", "A pull is already in progress for this customer");
         }
+        if (tpl.equals("CT035") && pulledToday(pulls, "CT035")) {
+            throw new BusinessException("AA_PULL_LIMIT", "The balance (CT035) can be checked once a day. Try again tomorrow.");
+        }
         ProviderCallContext.setApplicationId(appId);
         ProviderCallContext.setCheckType(BANK_AA);
         AccountAggregatorPort.Pull r;
         try {
-            r = aa.initiatePeriodicFetch(text(d.get("mainTxnId")), "CT003");
+            r = aa.initiatePeriodicFetch(text(d.get("mainTxnId")), tpl);
         } catch (RuntimeException providerFailure) {
             log.warn("AA periodic fetch failed application={} {}", appId, providerFailure.toString());
             throw new BusinessException("AA_PULL_FAILED", "The pull could not be started. Please try again.");
@@ -259,6 +280,7 @@ public class AccountAggregatorService {
         }
         Map<String, Object> pull = new LinkedHashMap<>();
         pull.put("txnId", r.txnId());
+        pull.put("template", tpl);
         pull.put("status", PENDING);
         pull.put("code", r.code());
         pull.put("at", Instant.now().toString());
@@ -319,10 +341,7 @@ public class AccountAggregatorService {
         Map<String, Object> d = row(appId).map(this::read).orElse(Map.of());
         boolean known = txnId != null && (txnId.equals(text(d.get("mainTxnId")))
                 || pulls(d).stream().anyMatch(p -> txnId.equals(text(p.get("txnId")))));
-        String name = "aa-report-" + txnId + ".json";
-        ApplicationDocument doc = known ? docs.findByApplicationIdOrderByIdAsc(appId).stream()
-                .filter(x -> AA_REPORT.equals(x.getDocType()) && name.equals(x.getFileName()))
-                .reduce((a, b) -> b).orElse(null) : null;
+        ApplicationDocument doc = known ? reportDoc(appId, txnId) : null;
         if (doc == null || doc.getS3ObjectKey() == null) {
             throw new ResourceNotFoundException("AaReport", txnId);
         }
@@ -386,6 +405,96 @@ public class AccountAggregatorService {
                     || salaryIfsc.substring(0, 4).equalsIgnoreCase(aaIfsc.substring(0, 4));
             acct.put("navix_salary_account_match", sameBank && salaryLast4.equals(aaLast4));
         }
+    }
+
+    private ApplicationDocument reportDoc(Long appId, String txnId) {
+        String name = "aa-report-" + txnId + ".json";
+        return docs.findByApplicationIdOrderByIdAsc(appId).stream()
+                .filter(x -> AA_REPORT.equals(x.getDocType()) && name.equals(x.getFileName()))
+                .reduce((a, b) -> b).orElse(null);
+    }
+
+    private static final java.time.ZoneId IST = java.time.ZoneId.of("Asia/Kolkata");
+
+    /** Whether a pull of {@code template} that did not fail was started today (IST). */
+    static boolean pulledToday(List<Map<String, Object>> pulls, String template) {
+        java.time.LocalDate today = java.time.LocalDate.now(IST);
+        return pulls.stream().anyMatch(x -> template.equals(x.get("template")) && !FAIL.equals(x.get("status"))
+                && x.get("at") != null
+                && Instant.parse(String.valueOf(x.get("at"))).atZone(IST).toLocalDate().equals(today));
+    }
+
+    // ------------------------------------------------------------------ payout lock
+
+    /**
+     * BRE {@code aa-payout-lock}: the loan is paid only into an account the customer connected through AA.
+     * Only while the AA step itself is on: with AA off nobody can connect, and the lock would stop every payout.
+     */
+    public boolean payoutLockOn() {
+        return enabled() && bre.isOn(BreRuleCatalog.AA_PAYOUT_LOCK);
+    }
+
+    /**
+     * The accounts of the customer's newest connected (PASS) AA consent on any of their files; a reborrow
+     * reuses the last connection. Read from the stored main report. Empty when nothing is connected.
+     * A stored report that cannot be read is {@code AA_REPORT_UNREADABLE} (retry), never "not connected".
+     */
+    public List<VerifiedAccount> verifiedAccounts(Long customerId) {
+        List<LoanApplication> files = new ArrayList<>(apps.findByCustomerId(customerId));
+        files.sort(java.util.Comparator.comparing(LoanApplication::getId).reversed());
+        for (LoanApplication f : files) {
+            ApplicationVerification v = row(f.getId()).orElse(null);
+            String mainTxn = v == null ? null : text(read(v).get("mainTxnId"));
+            if (v == null || !PASS.equals(v.getStatus()) || mainTxn == null) {
+                continue;
+            }
+            ApplicationDocument doc = reportDoc(f.getId(), mainTxn);
+            if (doc == null || doc.getS3ObjectKey() == null) {
+                continue;
+            }
+            List<VerifiedAccount> out;
+            try {
+                out = accountsOf(json.readTree(storage.fetch(doc.getS3ObjectKey())));
+            } catch (java.io.IOException | RuntimeException unreadable) {
+                log.warn("AA report unreadable application={} txn={} {}", f.getId(), mainTxn, unreadable.toString());
+                throw new BusinessException("AA_REPORT_UNREADABLE",
+                        "We could not read your connected bank account just now. Please try again in a minute.");
+            }
+            if (!out.isEmpty()) {
+                return out;
+            }
+        }
+        return List.of();
+    }
+
+    static List<VerifiedAccount> accountsOf(JsonNode root) {
+        List<VerifiedAccount> out = new ArrayList<>();
+        for (JsonNode bank : root.path("banks")) {
+            for (JsonNode acct : bank.path("accounts")) {
+                String masked = acct.path("account_number").asText(null);
+                String l4 = last4(masked);
+                if (l4 == null) {
+                    continue;
+                }
+                String holder = acct.path("customer_info").path("holders").path(0).path("name").asText(null);
+                String ifsc = acct.path("ifsc_code").asText("");
+                out.add(new VerifiedAccount(bank.path("bank").asText(null), masked, l4,
+                        ifsc.isBlank() ? null : ifsc.trim().toUpperCase(), holder));
+            }
+        }
+        return out;
+    }
+
+    /** Same account as an AA one: last 4 digits, and the IFSC bank code (first 4) when both sides have it. */
+    public static boolean sameAccount(VerifiedAccount a, String account, String ifsc) {
+        String l4 = last4(account);
+        if (l4 == null || !l4.equals(a.last4())) {
+            return false;
+        }
+        if (a.ifsc() == null || a.ifsc().length() < 4 || ifsc == null || ifsc.trim().length() < 4) {
+            return true;
+        }
+        return a.ifsc().substring(0, 4).equalsIgnoreCase(ifsc.trim().substring(0, 4));
     }
 
     /** Last four digits of an account number, masked ("XXXX5165") or not; null when it has fewer. */
@@ -598,7 +707,8 @@ public class AccountAggregatorService {
         return new AaView(on, status, attempts, max, Math.max(0, max - attempts), fallback, completed,
                 staff ? (Map<String, Object>) d.get("summary") : null,
                 staff ? new ArrayList<Object>(pulls(d)) : List.of(),
-                p == null ? null : p.getSalaryBank(), p == null ? null : last4(p.getSalaryAccountNumber()));
+                p == null ? null : p.getSalaryBank(), p == null ? null : last4(p.getSalaryAccountNumber()),
+                staff ? templates(d) : List.of());
     }
 
     private String phaseOf(Long appId) {

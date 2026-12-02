@@ -347,6 +347,33 @@ class AccountAggregatorServiceTest {
     }
 
     @Test
+    void aaAccountsAreMatchedOnLast4AndBankCode() throws Exception {
+        var accts = AccountAggregatorService.accountsOf(new ObjectMapper().readTree(
+                "{\"banks\":[{\"bank\":\"HDFC Bank\",\"accounts\":[{\"account_number\":\"XXXXXXXX5165\","
+                        + "\"ifsc_code\":\"hdfc0001234\",\"customer_info\":{\"holders\":[{\"name\":\"ASHA\"}]}},"
+                        + "{\"account_number\":\"NA\"}]}]}"));
+        assertThat(accts).hasSize(1);
+        var a = accts.get(0);
+        assertThat(a.ifsc()).isEqualTo("HDFC0001234");
+        assertThat(AccountAggregatorService.sameAccount(a, "50100000005165", "HDFC0009999")).isTrue();   // other branch
+        assertThat(AccountAggregatorService.sameAccount(a, "50100000005165", "ICIC0001234")).isFalse();  // other bank
+        assertThat(AccountAggregatorService.sameAccount(a, "50100000005166", "HDFC0001234")).isFalse();  // other account
+    }
+
+    @Test
+    void ct035CanBePulledOncePerIstDay() {
+        String now = java.time.Instant.now().toString();
+        java.util.Map<String, Object> ok = new java.util.HashMap<>(java.util.Map.of("template", "CT035", "status", "PASS", "at", now));
+        java.util.Map<String, Object> failed = new java.util.HashMap<>(java.util.Map.of("template", "CT035", "status", "FAIL", "at", now));
+        java.util.Map<String, Object> ct003 = new java.util.HashMap<>(java.util.Map.of("template", "CT003", "status", "PASS", "at", now));
+        assertThat(AccountAggregatorService.pulledToday(List.of(ok), "CT035")).isTrue();
+        assertThat(AccountAggregatorService.pulledToday(List.of(failed, ct003), "CT035")).isFalse();
+        java.util.Map<String, Object> old = new java.util.HashMap<>(java.util.Map.of("template", "CT035", "status", "PASS",
+                "at", java.time.Instant.now().minus(java.time.Duration.ofDays(2)).toString()));
+        assertThat(AccountAggregatorService.pulledToday(List.of(old), "CT035")).isFalse();
+    }
+
+    @Test
     void registerIsHeadsAndAdminOnly() {
         for (String role : List.of("BORROWER", "DSA", "CREDIT_EXECUTIVE", "COLLECTION_EXECUTIVE", "RECOVERY_HEAD", "ACCOUNTANT")) {
             as(role);

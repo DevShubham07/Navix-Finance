@@ -34,6 +34,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -313,9 +314,10 @@ public class ApplicationVerificationController {
 
     /** Staff only (role-checked in the service): on-demand periodic CT003 pull. */
     @PostMapping("/aa/pull")
-    public ApiResponse<AaView> aaPull(@PathVariable Long id) {
+    public ApiResponse<AaView> aaPull(@PathVariable Long id,
+            @RequestParam(name = "template", required = false) String template) {
         flow.get(id); // 404 for an unknown application
-        return ApiResponse.ok(accountAggregator.pull(id));
+        return ApiResponse.ok(accountAggregator.pull(id, template));
     }
 
     /** Staff only (role-checked in the service): the stored report for the main txn or a recorded pull. */

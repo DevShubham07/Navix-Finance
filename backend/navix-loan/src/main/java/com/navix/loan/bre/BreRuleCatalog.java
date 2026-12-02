@@ -40,6 +40,7 @@ public final class BreRuleCatalog {
     public static final String AA_CT003 = "aa-ct003";
     public static final String AA_CT035 = "aa-ct035";
     public static final String AA_MULTI = "aa-multi";
+    public static final String AA_PAYOUT_LOCK = "aa-payout-lock";
 
     // ---- threshold keys ----
     public static final String T_SELF_EMPLOYED_BLOCK_DAYS = "self-employed-block-days";
@@ -288,6 +289,9 @@ public final class BreRuleCatalog {
         r.add(aa(AA_MULTI, false, "Multi-AA",
                 "Lets Digitap route the consent to any Account Aggregator (multi_aa = 1; enabled on our account 2026-11-30).",
                 "When off, the consent is requested through Anumati only."));
+        r.add(aa(AA_PAYOUT_LOCK, true, "Pay out only to the AA-verified account",
+                "Every borrower at the disbursal-account step (offer journey). The account typed is matched against the accounts in the customer's newest connected Account Aggregator consent (any of their files): last 4 digits + the IFSC bank code, since AA gives masked numbers.",
+                "No connected AA consent: the payout account cannot be confirmed until the borrower connects their bank (AA_REQUIRED). Any other account is refused (ACCOUNT_NOT_AA, no penny-drop strike). The Rs.1 penny drop and the cancelled-cheque fallback still apply to the AA account. Applies only while the Account Aggregator step is on. Switch off if the Account Aggregator is down."));
         RULES = List.copyOf(r);
     }
 

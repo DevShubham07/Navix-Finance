@@ -1664,10 +1664,12 @@ export interface AaView {
     statementStart?: string; statementEnd?: string; fetchType?: string; txnId?: string;
   };
   /** Staff only. */
-  pulls: Array<{ txnId: string; status: string; code?: string; at?: string; byName?: string; byRole?: string }>;
+  pulls: Array<{ txnId: string; status: string; template?: "CT003" | "CT035"; code?: string; at?: string; byName?: string; byRole?: string }>;
   /** The borrower's salary account on file — the account the consent screen asks them to connect. */
   salaryBank?: string | null;
   salaryAccountLast4?: string | null;
+  /** Staff only: the consent templates the borrower approved (CT001 / CT003 / CT035). */
+  templates?: string[];
 }
 
 /** One row of the staff AA register (mirrors AccountAggregatorService.AaConnection). */
@@ -2062,6 +2064,9 @@ export interface DisbursalAccountView {
   /** Non-null: the borrower burnt their penny-drop attempts and must wait this out. */
   lockedUntil: string | null;
   attemptsLeft: number;
+  /** BRE aa-payout-lock on: only an account in `aaAccounts` can be confirmed; empty = connect the bank first. */
+  aaRequired?: boolean;
+  aaAccounts?: Array<{ bank: string | null; maskedAccount: string | null; last4: string; ifsc: string | null; holderName: string | null }>;
 }
 
 const OFFER = (id: number) => `${BORROWER_BASE}/${id}/offer`;
@@ -2596,7 +2601,9 @@ export const staffApi = {
   verifications: (id: number) => bff<StepResult[]>(`${STAFF_BASE}/${id}/verifications`, "GET"),
   /** Account Aggregator state (summary + pulls) and an on-demand, billable CT003 pull. */
   aaStatus: (id: number) => bff<AaView>(`${STAFF_BASE}/${id}/verify/aa/status`, "GET"),
-  aaPull: (id: number) => bff<AaView>(`${STAFF_BASE}/${id}/verify/aa/pull`, "POST"),
+  /** CT003 = a fresh statement (max 5 a month); CT035 = the balance check (max 1 a day). */
+  aaPull: (id: number, template: "CT003" | "CT035" = "CT003") =>
+    bff<AaView>(`${STAFF_BASE}/${id}/verify/aa/pull?template=${template}`, "POST"),
   /** Plain AA read (no provider poll) — used to find which of a customer's files holds the consent. */
   aaView: (id: number) => bff<AaView>(`${STAFF_BASE}/${id}/verify/aa`, "GET"),
   /** The stored Digitap type3 report (trimmed server-side) for the main txn or a recorded pull. */
