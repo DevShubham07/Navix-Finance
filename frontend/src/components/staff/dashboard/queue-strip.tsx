@@ -1,6 +1,7 @@
 "use client";
 
-import { canActOnStage, canApproveStage } from "@/lib/collections/stage";
+import { canActOnStage } from "@/lib/collections/stage";
+import { awaitsMyDecision } from "@/lib/collections/settlement-segments";
 import * as React from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -243,9 +244,13 @@ export function QueueStrip({ role, staffId }: { role: StaffRole; staffId?: strin
   if (!queue) return null;
 
   const queueData: RoleQueue = queueQuery.data ?? { apps: [], extras: [], failed: false };
-  // Only what this Head may decide: recovery-stage money is Admin's (canApproveStage); the Recovery Head sees its own book.
-  const pendingSettlements = (settlementsQuery.data ?? []).filter(
-    (s) => s.status === "PROPOSED" && (role === "COLLECTION_HEAD" ? canApproveStage(role, s.stage) : canActOnStage(role, s.stage)),
+  // The Collection Head counts only what the Settlements page lets them decide (awaitsMyDecision): a
+  // Collection-stage proposal someone ELSE made — their own needs another Head (maker-checker), and
+  // recovery-stage money is Admin's. The Recovery Head's card lists its team's proposals awaiting Admin.
+  const pendingSettlements = (settlementsQuery.data ?? []).filter((s) =>
+    role === "COLLECTION_HEAD"
+      ? awaitsMyDecision(s, role, staffId)
+      : s.status === "PROPOSED" && canActOnStage(role, s.stage),
   ).length;
   const settlementExtras: QueueExtra[] =
     deskHead && pendingSettlements > 0 ? [settlementsExtra(pendingSettlements)] : [];

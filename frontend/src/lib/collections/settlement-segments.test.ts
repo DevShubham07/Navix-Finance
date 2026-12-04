@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  awaitsMyDecision,
   isOwnSettlementProposal,
   settlementSegmentCounts,
   settlementsInSegment,
@@ -66,5 +67,24 @@ describe("isOwnSettlementProposal", () => {
     expect(isOwnSettlementProposal({ proposedBy: 42 }, null)).toBe(false);
     expect(isOwnSettlementProposal({ proposedBy: 42 }, undefined)).toBe(false);
     expect(isOwnSettlementProposal({ proposedBy: 42 }, "  ")).toBe(false);
+  });
+});
+
+describe("awaitsMyDecision — the dashboard's 'awaiting your approval' count", () => {
+  const p = (proposedBy: number | null, stage: "COLLECTION" | "RECOVERY" = "COLLECTION", status = "PROPOSED") =>
+    ({ status, stage, proposedBy });
+
+  it("counts a Collection-stage proposal made by someone else", () => {
+    expect(awaitsMyDecision(p(9), "COLLECTION_HEAD", "8")).toBe(true);
+  });
+
+  it("never counts the Head's own proposal (another Head must decide)", () => {
+    expect(awaitsMyDecision(p(8), "COLLECTION_HEAD", "8")).toBe(false);
+  });
+
+  it("never counts recovery-stage money (Admin's), decided ones, or anything before the staff id loads", () => {
+    expect(awaitsMyDecision(p(9, "RECOVERY"), "COLLECTION_HEAD", "8")).toBe(false);
+    expect(awaitsMyDecision(p(9, "COLLECTION", "APPROVED"), "COLLECTION_HEAD", "8")).toBe(false);
+    expect(awaitsMyDecision(p(9), "COLLECTION_HEAD", undefined)).toBe(false);
   });
 });

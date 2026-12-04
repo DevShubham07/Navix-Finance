@@ -6,6 +6,8 @@
  */
 
 import type { SettlementStatusName } from "@/lib/api/applications";
+import type { StaffRole } from "@/lib/auth/rbac";
+import { canApproveStage, type CollectionStage } from "@/lib/collections/stage";
 
 export type SettlementSegment = "ALL" | SettlementStatusName;
 
@@ -110,4 +112,24 @@ export function settlementTotals(rows: ReadonlyArray<TotalsInput>): Record<Settl
     }
   }
   return out;
+}
+
+/**
+ * Whether `settlement` is one the WORKING role can approve or reject right now — exactly the rows the
+ * Settlements page offers Approve/Reject on: still PROPOSED, a stage this role decides (the Collection Head
+ * a Collection case, Admin a Recovery case), and not proposed by this staffer (maker-checker: the server
+ * refuses that with SOD_VIOLATION). The dashboard's "awaiting your approval" count uses the same rule, so
+ * the two never disagree. No staff id yet → nothing counts (fail closed).
+ */
+export function awaitsMyDecision(
+  settlement: { status: SettlementStatusName | string; stage?: CollectionStage | null; proposedBy: number | null },
+  workingRole: StaffRole | undefined,
+  staffId: string | number | null | undefined,
+): boolean {
+  if (staffId == null || String(staffId).trim() === "") return false;
+  return (
+    settlement.status === "PROPOSED" &&
+    canApproveStage(workingRole, settlement.stage) &&
+    !isOwnSettlementProposal(settlement, staffId)
+  );
 }
