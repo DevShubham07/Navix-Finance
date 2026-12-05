@@ -32,9 +32,14 @@ export function mayCloseAtPaid(realRole: string | undefined, role: string | unde
   return realRole === "COLLECTION_HEAD" && role === "COLLECTION_HEAD" && stage === "COLLECTION";
 }
 
-/** Nothing paid yet, or nothing owed: the action has no meaning, so its entry points stay hidden. */
+/** Nothing owed: the action has no meaning, so its entry points stay hidden. */
 function hidden(p: SettleAtPaidPreview | undefined): boolean {
-  return !p || p.blockCode === "NO_PART_PAYMENT" || p.blockCode === "NOTHING_OUTSTANDING";
+  return !p || p.blockCode === "NOTHING_OUTSTANDING";
+}
+
+/** Nothing paid: closing waives the whole balance — the "Direct close". */
+function label(p: SettleAtPaidPreview): string {
+  return p.paidPaise > 0 ? `Close at amount paid (${paiseToINR(p.paidPaise)})` : "Direct close (waive all)";
 }
 
 function usePreview(caseId: string | null) {
@@ -94,7 +99,7 @@ function SettleAtPaidDialog({
   return (
     <ConfirmDialog
       open={open}
-      title={`Close this loan at ${paiseToINR(p.paidPaise)}?`}
+      title={p.paidPaise > 0 ? `Close this loan at ${paiseToINR(p.paidPaise)}?` : "Direct close this loan with nothing paid?"}
       confirmLabel="Settle and close loan"
       busy={settle.isPending}
       onClose={onClose}
@@ -160,7 +165,7 @@ export function SettleAtPaidSection({ caseId, onSettled }: { caseId: string; onS
           disabled={!p.eligible}
           onClick={() => setOpen(true)}
         >
-          Move to settlement at {paiseToINR(p.paidPaise)}
+          {label(p)}
         </button>
       </div>
       <SettleAtPaidDialog caseId={caseId} preview={p} open={open} onClose={() => setOpen(false)} onSettled={onSettled} />
@@ -208,7 +213,7 @@ export function SettleAtPaidHeaderButton({
         title={p.eligible ? `Close the loan by settlement at ${paiseToINR(p.paidPaise)}` : (p.blockMessage ?? undefined)}
         className="inline-flex shrink-0 items-center gap-1 rounded border border-gold bg-gold/10 px-2 py-1 text-xs font-semibold text-navy hover:bg-gold/20 disabled:cursor-not-allowed disabled:opacity-50"
       >
-        <CheckCircle2 size={13} /> Close at amount paid ({paiseToINR(p.paidPaise)})
+        <CheckCircle2 size={13} /> {label(p)}
       </button>
       <SettleAtPaidDialog caseId={c.id} preview={p} open={open} onClose={() => setOpen(false)} onSettled={onSettled} />
     </>

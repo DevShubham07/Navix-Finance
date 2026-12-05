@@ -474,13 +474,18 @@ class SettlementServiceTest {
     }
 
     @Test
-    void settleAtPaidIsRefusedWithNothingPaid() {
+    void directCloseWithNothingPaidWaivesTheWholeBalance() {
         ActorContext.set(HEAD);
         partPaidLoan(0L, 1_470_000L);
-        assertThatThrownBy(() -> service.settleAtPaid(caseId, "reason"))
-                .isInstanceOf(BusinessException.class)
-                .hasFieldOrPropertyWithValue("code", "NO_PART_PAYMENT");
-        verify(settlementRepository, never()).save(any());
+        when(loanDirectory.findLoan(2L)).thenReturn(Optional.of(liveLoan("OVERDUE", 1_470_000L)),
+                Optional.of(liveLoan("CLOSED", 0L)));
+        when(settlementRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+
+        SettlementView v = service.settleAtPaid(caseId, "reason");
+
+        assertThat(v.settlementAmountPaise()).isZero();
+        assertThat(v.status()).isEqualTo("APPROVED");
+        verify(loanDirectory).recomputeOutstanding(2L);
     }
 
     @Test

@@ -230,8 +230,9 @@ public class SettlementService {
     }
 
     /**
-     * Close a part-paid loan by settlement at exactly what the borrower has already paid: the
-     * verified payments become the full-and-final figure and the rest of today's balance is waived.
+     * Close a live loan by settlement at exactly what the borrower has already paid: the verified
+     * payments become the full-and-final figure and the rest of today's balance is waived. With
+     * nothing paid this is the "Direct close": a ₹0 settlement that waives the whole balance.
      * One confirmed step by the Collection Head (or ADMIN; ADMIN only on a Recovery-stage case) —
      * the settlement is recorded APPROVED with the decider as both proposer and approver, which is
      * the deliberate exception to the propose → approve maker-checker: no money changes hands, the
@@ -244,7 +245,7 @@ public class SettlementService {
      * and the closure letter goes out on the auto-NOC schedule. No SETTLEMENT_APPROVED message is
      * sent — its copy asks the borrower to pay, and here there is nothing left to pay.
      *
-     * @throws BusinessException {@code NO_PART_PAYMENT}, {@code NOTHING_OUTSTANDING}, {@code LOAN_NOT_LIVE},
+     * @throws BusinessException {@code NOTHING_OUTSTANDING}, {@code LOAN_NOT_LIVE},
      *                           {@code SETTLEMENT_PENDING}, {@code MONEY_IN_FLIGHT}, {@code NOTE_REQUIRED}
      */
     @Transactional
@@ -305,9 +306,6 @@ public class SettlementService {
         if (loan.status() == null || !LIVE_LOAN_STATUSES.contains(loan.status())) {
             code = "LOAN_NOT_LIVE";
             message = "Only an active or overdue loan can be closed at the amount paid";
-        } else if (paid <= 0L) {
-            code = "NO_PART_PAYMENT";
-            message = "Nothing has been paid on this loan yet — there is no part payment to settle at";
         } else if (outstanding <= 0L) {
             code = "NOTHING_OUTSTANDING";
             message = "Nothing is outstanding on this loan";
