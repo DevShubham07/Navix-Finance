@@ -17,19 +17,18 @@ import { Field, FieldGrid } from "@/components/ui/field-grid";
 import { Section } from "@/components/staff/detail-parts";
 import { errMessage } from "@/components/staff/live-pipeline";
 import { useStaffSession } from "@/lib/auth/staff-session";
-import type { CollectionStage } from "@/lib/collections/stage";
 import { collectionsApi, paiseToINR, type SettleAtPaidPreview } from "@/lib/api/applications";
 
 const LIVE = ["ACTIVE", "OVERDUE", "IN_COLLECTIONS"];
 
 /**
- * Who may close a part-paid loan at the amount paid: the Collection Head (working as Head) on a
- * Collection-stage case, ADMIN (working as Admin or Collection Head) on any case — Recovery-stage money
- * is ADMIN's call only. Mirrors SettlementService.settleAtPaid; the server decides.
+ * Who may close a loan at the amount paid (or direct-close it with nothing paid): the Collection Head
+ * (working as Head) or ADMIN (working as Admin or Collection Head), on a Collection- or Recovery-stage
+ * case. Mirrors SettlementService.settleAtPaid; the server decides.
  */
-export function mayCloseAtPaid(realRole: string | undefined, role: string | undefined, stage: CollectionStage): boolean {
+export function mayCloseAtPaid(realRole: string | undefined, role: string | undefined): boolean {
   if (realRole === "ADMIN") return role === "ADMIN" || role === "COLLECTION_HEAD";
-  return realRole === "COLLECTION_HEAD" && role === "COLLECTION_HEAD" && stage === "COLLECTION";
+  return realRole === "COLLECTION_HEAD" && role === "COLLECTION_HEAD";
 }
 
 /** Nothing owed: the action has no meaning, so its entry points stay hidden. */
@@ -188,8 +187,7 @@ export function SettleAtPaidHeaderButton({
 }) {
   const sess = useStaffSession().session;
   const [open, setOpen] = React.useState(false);
-  const roleMayAct = mayCloseAtPaid(sess?.realRole, sess?.role, "COLLECTION")
-    || mayCloseAtPaid(sess?.realRole, sess?.role, "RECOVERY");
+  const roleMayAct = mayCloseAtPaid(sess?.realRole, sess?.role);
   const live = loanId != null && LIVE.includes(String(loanStatus));
   // Same key as the Collections tab's case lookup, so the two share one fetch.
   const caseQ = useQuery({
@@ -199,7 +197,7 @@ export function SettleAtPaidHeaderButton({
     retry: false,
   });
   const c = caseQ.data ?? null;
-  const allowed = c != null && mayCloseAtPaid(sess?.realRole, sess?.role, c.stage ?? "COLLECTION");
+  const allowed = c != null && roleMayAct;
   const q = usePreview(allowed ? c.id : null);
   const p = q.data;
   if (!allowed || !c || !p || hidden(p)) return null;

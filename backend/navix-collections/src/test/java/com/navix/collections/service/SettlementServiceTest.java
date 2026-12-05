@@ -449,7 +449,8 @@ class SettlementServiceTest {
         assertThat(saved.getValue().getApprovedBy()).isEqualTo(8L);
         assertThat(saved.getValue().getProposedBy()).isEqualTo(8L);
         assertThat(v.settlementAmountPaise()).isEqualTo(800_000L);
-        verify(collectionsService).assertMayApprove(caseId);
+        verify(collectionsService).assertCaseActionable(caseId);
+        verify(collectionsService, never()).assertMayApprove(any());
         verify(loanDirectory).recomputeOutstanding(2L);
         verify(collectionsService).recordCaseEvent(any(), any(), org.mockito.ArgumentMatchers.contains("Borrower lost job"),
                 any(), any());
@@ -500,14 +501,21 @@ class SettlementServiceTest {
     }
 
     @Test
-    void settleAtPaidIsRefusedWhileAProposalAwaitsADecision() {
+    void settleAtPaidRejectsPendingProposalsThenCloses() {
         ActorContext.set(HEAD);
         partPaidLoan(800_000L, 670_000L);
-        when(settlementRepository.findByCollectionCaseId(caseId)).thenReturn(java.util.List.of(proposedByOfficer()));
-        assertThatThrownBy(() -> service.settleAtPaid(caseId, "reason"))
-                .isInstanceOf(BusinessException.class)
-                .hasFieldOrPropertyWithValue("code", "SETTLEMENT_PENDING");
-        verify(settlementRepository, never()).save(any());
+        Settlement pending = proposedByOfficer();
+        when(settlementRepository.findByCollectionCaseId(caseId)).thenReturn(java.util.List.of(pending));
+        when(loanDirectory.findLoan(2L)).thenReturn(Optional.of(liveLoan("OVERDUE", 670_000L)),
+                Optional.of(liveLoan("CLOSED", 0L)));
+        when(settlementRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+
+        SettlementView v = service.settleAtPaid(caseId, "reason");
+
+        assertThat(pending.getStatus()).isEqualTo(SettlementStatus.REJECTED);
+        assertThat(pending.getRejectedBy()).isEqualTo(8L);
+        assertThat(v.status()).isEqualTo("APPROVED");
+        verify(loanDirectory).recomputeOutstanding(2L);
     }
 
     @Test

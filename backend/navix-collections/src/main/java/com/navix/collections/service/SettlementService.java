@@ -216,14 +216,13 @@ public class SettlementService {
 
     /**
      * What {@link #settleAtPaid} would do on this case, for the confirmation dialog. Same role and
-     * stage guards as the action itself (Collection Head on a Collection-stage case, ADMIN always,
-     * ADMIN only once the case is in Recovery); a case the action cannot close comes back with
+     * stage guards as the action itself (Collection Head or ADMIN, either stage); a case the action cannot close comes back with
      * {@code eligible=false} and the reason rather than an error, so the screen can say why.
      */
     @Transactional(readOnly = true)
     public com.navix.collections.dto.CollectionsDtos.SettleAtPaidPreview previewSettleAtPaid(UUID caseId) {
         requireOneOf(HEAD_ROLES);
-        collectionsService.assertMayApprove(caseId);
+        collectionsService.assertCaseActionable(caseId);
         SettleAtPaidCheck c = checkSettleAtPaid(caseId);
         return new com.navix.collections.dto.CollectionsDtos.SettleAtPaidPreview(caseId, c.kase().getLoanId(),
                 c.paid(), c.outstanding(), c.grossDue(), c.eligible(), c.blockCode(), c.blockMessage());
@@ -233,7 +232,9 @@ public class SettlementService {
      * Close a live loan by settlement at exactly what the borrower has already paid: the verified
      * payments become the full-and-final figure and the rest of today's balance is waived. With
      * nothing paid this is the "Direct close": a ₹0 settlement that waives the whole balance.
-     * One confirmed step by the Collection Head (or ADMIN; ADMIN only on a Recovery-stage case) —
+     * One confirmed step by the Collection Head or ADMIN, on a Collection- or Recovery-stage case
+     * (the one money decision the Collection Head keeps on a Recovery case); any pending proposal
+     * on the case is rejected first —
      * the settlement is recorded APPROVED with the decider as both proposer and approver, which is
      * the deliberate exception to the propose → approve maker-checker: no money changes hands, the
      * decision is a write-off of the remainder, and it is reserved to the people who approve
@@ -246,12 +247,12 @@ public class SettlementService {
      * sent — its copy asks the borrower to pay, and here there is nothing left to pay.
      *
      * @throws BusinessException {@code NOTHING_OUTSTANDING}, {@code LOAN_NOT_LIVE},
-     *                           {@code SETTLEMENT_PENDING}, {@code MONEY_IN_FLIGHT}, {@code NOTE_REQUIRED}
+     *                           {@code MONEY_IN_FLIGHT}, {@code NOTE_REQUIRED}
      */
     @Transactional
     public SettlementView settleAtPaid(UUID caseId, String note) {
         requireOneOf(HEAD_ROLES);
-        collectionsService.assertMayApprove(caseId);
+        collectionsService.assertCaseActionable(caseId);
         String reason = note == null ? "" : note.trim();
         if (reason.isEmpty()) {
             throw new BusinessException("NOTE_REQUIRED", "Give a reason for closing the loan at the amount paid");
@@ -265,6 +266,17 @@ public class SettlementService {
         }
         long actor = actorStaffId();
         Instant now = Instant.now();
+        // Pending proposals are superseded by this close: reject them (no SoD check — nothing is
+        // approved, a proposal is only withdrawn) and note each on the case trail.
+        for (Settlement pending : settlementRepository.findByCollectionCaseId(caseId)) {
+            if (pending.getStatus() == SettlementStatus.PROPOSED) {
+                pending.setStatus(SettlementStatus.REJECTED);
+                pending.setRejectedBy(actor);
+                pending.setRejectedAt(now);
+                trail(com.navix.collections.entity.CollectionStageEvent.SETTLEMENT_REJECTED,
+                        settlementRepository.save(pending));
+            }
+        }
         Settlement s = new Settlement();
         s.setCollectionCaseId(caseId);
         s.setSettlementAmount(c.paid());
@@ -309,10 +321,6 @@ public class SettlementService {
         } else if (outstanding <= 0L) {
             code = "NOTHING_OUTSTANDING";
             message = "Nothing is outstanding on this loan";
-        } else if (settlementRepository.findByCollectionCaseId(caseId).stream()
-                .anyMatch(x -> x.getStatus() == SettlementStatus.PROPOSED)) {
-            code = "SETTLEMENT_PENDING";
-            message = "A settlement proposal on this case is awaiting a decision — approve or reject it first";
         } else {
             var inFlight = loanDirectory.unresolvedMoney(loanId);
             if (inFlight.isPresent()) {

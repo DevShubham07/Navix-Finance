@@ -201,7 +201,7 @@ export function CollectionsTab(ctx: TabCtx) {
             <AssignSection caseId={c.id} stage={stage} currentOfficerName={c.assignedOfficerName} onAssigned={changed} />
           )}
           {canInteract && <SettlementSection caseId={c.id} />}
-          {!paidUp && mayCloseAtPaid(sess?.realRole, sess?.role, stage) && (
+          {!paidUp && mayCloseAtPaid(sess?.realRole, sess?.role) && (
             <SettleAtPaidSection caseId={c.id} onSettled={changed} />
           )}
           <Section title="Payments">
