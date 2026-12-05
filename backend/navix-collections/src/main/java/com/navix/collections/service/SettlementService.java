@@ -225,7 +225,13 @@ public class SettlementService {
         collectionsService.assertCaseActionable(caseId);
         SettleAtPaidCheck c = checkSettleAtPaid(caseId);
         return new com.navix.collections.dto.CollectionsDtos.SettleAtPaidPreview(caseId, c.kase().getLoanId(),
-                c.paid(), c.outstanding(), c.grossDue(), c.eligible(), c.blockCode(), c.blockMessage());
+                c.paid(), c.outstanding(), c.grossDue(), c.eligible(), c.blockCode(), c.blockMessage(),
+                settlementRepository.findByCollectionCaseId(caseId).stream()
+                        .filter(s -> s.getStatus() == SettlementStatus.PROPOSED)
+                        .sorted(java.util.Comparator.comparing(Settlement::getCreatedAt,
+                                java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())))
+                        .map(this::toView)
+                        .toList());
     }
 
     /**

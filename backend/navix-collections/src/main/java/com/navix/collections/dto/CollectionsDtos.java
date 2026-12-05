@@ -74,7 +74,9 @@ public final class CollectionsDtos {
             long grossDuePaise,
             boolean eligible,
             String blockCode,
-            String blockMessage) {
+            String blockMessage,
+            /** PROPOSED settlements the close will reject — shown as a warning, never a block. */
+            java.util.List<SettlementView> pendingProposals) {
     }
 
     /**

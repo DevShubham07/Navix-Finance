@@ -522,10 +522,12 @@ class SettlementServiceTest {
     void settleAtPaidPreviewReportsPaidAndWaivedFigures() {
         ActorContext.set(HEAD);
         partPaidLoan(800_000L, 670_000L);
+        when(settlementRepository.findByCollectionCaseId(caseId)).thenReturn(java.util.List.of(proposedByOfficer()));
 
         var p = service.previewSettleAtPaid(caseId);
 
-        assertThat(p.eligible()).isTrue();
+        assertThat(p.eligible()).isTrue(); // a pending proposal warns, never blocks
+        assertThat(p.pendingProposals()).hasSize(1);
         assertThat(p.paidPaise()).isEqualTo(800_000L);
         assertThat(p.outstandingPaise()).isEqualTo(670_000L);
         assertThat(p.blockCode()).isNull();

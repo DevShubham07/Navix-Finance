@@ -4928,6 +4928,8 @@ export interface SettleAtPaidPreview {
   eligible: boolean;
   blockCode: string | null;
   blockMessage: string | null;
+  /** Pending settlement proposals the close will reject — a warning, not a block. */
+  pendingProposals?: SettlementView[];
 }
 
 export interface RecoveryHandoverResult {

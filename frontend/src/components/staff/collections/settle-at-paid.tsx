@@ -17,6 +17,7 @@ import { Field, FieldGrid } from "@/components/ui/field-grid";
 import { Section } from "@/components/staff/detail-parts";
 import { errMessage } from "@/components/staff/live-pipeline";
 import { useStaffSession } from "@/lib/auth/staff-session";
+import { formatDateTime } from "@/lib/utils";
 import { collectionsApi, paiseToINR, type SettleAtPaidPreview } from "@/lib/api/applications";
 
 const LIVE = ["ACTIVE", "OVERDUE", "IN_COLLECTIONS"];
@@ -65,6 +66,7 @@ function SettleAtPaidDialog({
   onSettled: () => void;
 }) {
   const qc = useQueryClient();
+  const pending = p.pendingProposals ?? [];
   const [note, setNote] = React.useState("");
   const [noteError, setNoteError] = React.useState<string | null>(null);
   const settle = useMutation({
@@ -116,6 +118,32 @@ function SettleAtPaidDialog({
             <strong>{paiseToINR(p.outstandingPaise)}</strong> is waived and the loan is closed now. The borrower is told
             the loan is closed and gets the Settlement Letter and Settlement Closure Letter. This cannot be undone.
           </p>
+          {pending.length > 0 && (
+            <div className="rounded border border-warning-300 bg-warning-50 p-2 text-xs">
+              <p className="font-semibold text-warning-800">
+                {pending.length} settlement proposal{pending.length > 1 ? "s are" : " is"} still pending. Closing will
+                reject {pending.length > 1 ? "them" : "it"}:
+              </p>
+              <table className="mt-1 w-full">
+                <thead>
+                  <tr className="text-left text-muted">
+                    <th className="font-medium">Proposed on</th>
+                    <th className="font-medium">Amount</th>
+                    <th className="font-medium">Proposed by</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pending.map((s) => (
+                    <tr key={s.id}>
+                      <td>{formatDateTime(s.createdAt)}</td>
+                      <td className="font-mono">{paiseToINR(s.settlementAmountPaise ?? 0)}</td>
+                      <td>{s.proposedByName ?? "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
           <label className="block text-xs font-semibold text-ink">
             Reason (required)
             <textarea
