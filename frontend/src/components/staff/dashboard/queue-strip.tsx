@@ -1,6 +1,5 @@
 "use client";
 
-import { canActOnStage } from "@/lib/collections/stage";
 import { awaitsMyDecision } from "@/lib/collections/settlement-segments";
 import * as React from "react";
 import Link from "next/link";
@@ -49,8 +48,8 @@ const QUEUE: Partial<Record<StaffRole, { label: string; info: string }>> = {
     info: "Work overdue loans assigned to you in your DPD buckets and log borrower interactions.",
   },
   RECOVERY_HEAD: {
-    label: "Recovery settlements awaiting Admin",
-    info: "Settlements your team proposed on the cases sent to Recovery. Admin approves or rejects them; payments you collect are verified by the Accountant or Admin.",
+    label: "Recovery cases to allocate",
+    info: "Cases the Collection Head sent to Recovery that no recovery executive holds yet — allocate each to one of your executives. You never approve settlements or payments: settlements are decided by Admin, payments verified by the Accountant or Admin.",
   },
   RECOVERY_EXECUTIVE: {
     label: "Open recovery cases",
@@ -71,7 +70,7 @@ const ROLE_HREF: Partial<Record<StaffRole, string>> = {
   ACCOUNTANT: "/staff/applications",
   COLLECTION_HEAD: "/staff/collections/settlements", // proposed settlements live here, not on the payment-approvals page
   COLLECTION_EXECUTIVE: "/staff/applications",
-  RECOVERY_HEAD: "/staff/applications",
+  RECOVERY_HEAD: "/staff/collections", // the recovery worklist, where cases are allocated
   RECOVERY_EXECUTIVE: "/staff/applications",
 };
 
@@ -223,13 +222,16 @@ export function QueueStrip({ role, staffId }: { role: StaffRole; staffId?: strin
     refetchInterval: REFRESH_MS,
   });
 
-  // The Recovery desk mirrors the Collection desk; the server pins its lists to cases sent to Recovery.
-  const deskHead = role === "COLLECTION_HEAD" || role === "RECOVERY_HEAD";
+  // Only the Collection Head decides settlements; the Recovery Head (the external agency) approves
+  // nothing, so its queue is the recovery cases waiting for an executive. The server pins a recovery
+  // role's lists to the cases sent to Recovery.
+  const deskHead = role === "COLLECTION_HEAD";
+  const recoveryHead = role === "RECOVERY_HEAD";
   const deskExec = role === "COLLECTION_EXECUTIVE" || role === "RECOVERY_EXECUTIVE";
   const casesQuery = useQuery({
     queryKey: ["staff-dashboard-cases"],
     queryFn: () => collectionsApi.listCases(),
-    enabled: mounted && deskExec,
+    enabled: mounted && (deskExec || recoveryHead),
     refetchInterval: SLOW_MS,
     staleTime: SLOW_MS,
   });
@@ -246,12 +248,10 @@ export function QueueStrip({ role, staffId }: { role: StaffRole; staffId?: strin
   const queueData: RoleQueue = queueQuery.data ?? { apps: [], extras: [], failed: false };
   // The Collection Head counts only what the Settlements page lets them decide (awaitsMyDecision): a
   // Collection-stage proposal someone ELSE made — their own needs another Head (maker-checker), and
-  // recovery-stage money is Admin's. The Recovery Head's card lists its team's proposals awaiting Admin.
-  const pendingSettlements = (settlementsQuery.data ?? []).filter((s) =>
-    role === "COLLECTION_HEAD"
-      ? awaitsMyDecision(s, role, staffId)
-      : s.status === "PROPOSED" && canActOnStage(role, s.stage),
-  ).length;
+  // recovery-stage money is Admin's.
+  const pendingSettlements = deskHead
+    ? (settlementsQuery.data ?? []).filter((s) => awaitsMyDecision(s, role, staffId)).length
+    : 0;
   const settlementExtras: QueueExtra[] =
     deskHead && pendingSettlements > 0 ? [settlementsExtra(pendingSettlements)] : [];
   // Fail CLOSED without a resolvable staff id — showing every company case is the bug.
@@ -259,10 +259,19 @@ export function QueueStrip({ role, staffId }: { role: StaffRole; staffId?: strin
     !deskExec || sid == null
       ? []
       : (casesQuery.data ?? []).filter((c) => c.assignedOfficerId === sid);
-  const caseExtras: QueueExtra[] =
-    myCases.length > 0
+  // The Recovery Head's own work: sent cases with no recovery executive yet (CaseView's officer is the
+  // viewer's team slot — the recovery officer for a recovery role).
+  const unallocated = recoveryHead
+    ? (casesQuery.data ?? []).filter((c) => c.stage === "RECOVERY" && c.assignedOfficerId == null).length
+    : 0;
+  const caseExtras: QueueExtra[] = [
+    ...(myCases.length > 0
       ? [{ key: "cases", label: role === "RECOVERY_EXECUTIVE" ? "Your open recovery cases" : "Your open collection cases", count: myCases.length, href: "/staff/applications" }]
-      : [];
+      : []),
+    ...(unallocated > 0
+      ? [{ key: "unallocated", label: "Recovery cases to allocate", count: unallocated, href: "/staff/collections" }]
+      : []),
+  ];
   const countsReferralPayouts = role === "DISBURSEMENT_HEAD" && referralOn === true;
   const pendingPayouts = countsReferralPayouts ? (referralPayoutsQuery.data?.value ?? 0) : 0;
   const payoutExtras: QueueExtra[] = pendingPayouts > 0 ? [referralPayoutsExtra(pendingPayouts)] : [];
@@ -273,13 +282,13 @@ export function QueueStrip({ role, staffId }: { role: StaffRole; staffId?: strin
   const loading =
     queueQuery.isLoading ||
     (deskHead && settlementsQuery.isLoading) ||
-    (deskExec && casesQuery.isLoading) ||
+    ((deskExec || recoveryHead) && casesQuery.isLoading) ||
     (role === "DISBURSEMENT_HEAD" && (referralOn === undefined || (referralOn && referralPayoutsQuery.isLoading)));
   const failed =
     queueQuery.isError ||
     queueData.failed ||
     (deskHead && settlementsQuery.isError) ||
-    (deskExec && casesQuery.isError) ||
+    ((deskExec || recoveryHead) && casesQuery.isError) ||
     (countsReferralPayouts && (referralPayoutsQuery.isError || referralPayoutsQuery.data?.failed === true));
 
   const href = ROLE_HREF[role];
