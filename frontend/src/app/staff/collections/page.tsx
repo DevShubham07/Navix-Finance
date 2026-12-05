@@ -141,6 +141,10 @@ interface Row {
   caseOpenedAt: string | null;
   /** COLLECTION, or RECOVERY once the Collection Head sent the case there. */
   stage: CollectionStage;
+  /** Both officer slots, so a Recovery row can name the other team's officer too. */
+  collectionOfficerName: string | null;
+  recoveryOfficerName: string | null;
+  sentToRecoveryAt: string | null;
   /** The customer's newest mandate / the loan's last debit; null for none and always for the agency. */
   mandateStatus: string | null;
   lastDebitStatus: string | null;
@@ -175,6 +179,9 @@ function toRow(w: WorklistRow): Row {
     disbursedByName: w.disbursedByName,
     caseOpenedAt: w.caseOpenedAt,
     stage: w.stage ?? "COLLECTION",
+    collectionOfficerName: w.collectionOfficerName ?? null,
+    recoveryOfficerName: w.recoveryOfficerName ?? null,
+    sentToRecoveryAt: w.sentToRecoveryAt ?? null,
     mandateStatus: w.mandateStatus ?? null,
     lastDebitStatus: w.lastDebitStatus ?? null,
     lastDebitAt: w.lastDebitAt ?? null,
@@ -611,7 +618,9 @@ export default function CollectionsBucketPage() {
             { header: "Customer ID", value: (r) => (r.customerId != null ? String(r.customerId) : "—") },
             { header: "Credit exec", value: (r) => dash(r.creditDecidedByName) },
             { header: "Disbursed by", value: (r) => dash(r.disbursedByName) },
-            { header: "Collections exec", value: (r) => dash(r.officerName) },
+            { header: "Collections exec", value: (r) => dash(r.collectionOfficerName) },
+            { header: "Recovery exec", value: (r) => (r.stage === "RECOVERY" ? r.recoveryOfficerName ?? "Unallocated" : "—") },
+            { header: "Sent to Recovery", value: (r) => (r.sentToRecoveryAt ? formatDateTime(r.sentToRecoveryAt) : "—") },
             { header: "Case ID", value: (r) => dash(r.caseId) },
             { header: "Case opened", value: (r) => (r.caseOpenedAt ? formatDateTime(r.caseOpenedAt) : "—") },
             {
@@ -861,16 +870,16 @@ export default function CollectionsBucketPage() {
                       >
                         {r.bucketLabel}
                       </span>
-                      {r.stage === "RECOVERY" && (
-                        <span
-                          className="ml-1 whitespace-nowrap rounded-full border border-error-700/30 px-1.5 py-0.5 text-[0.625rem] font-semibold uppercase text-error-700"
-                          title="Sent to Recovery by the Collection Head — the recovery agency works it alongside Collections"
-                        >
-                          Recovery
-                        </span>
-                      )}
                     </td>
                     <td>
+                      {r.stage === "RECOVERY" && (
+                        <span
+                          className="mb-0.5 inline-block whitespace-nowrap rounded-full bg-error-700 px-2 py-0.5 text-[0.625rem] font-semibold uppercase text-white"
+                          title="Sent to Recovery by the Collection Head — the recovery agency works it alongside Collections, so it cannot be sent again"
+                        >
+                          In Recovery{r.sentToRecoveryAt ? ` · ${formatDate(r.sentToRecoveryAt)}` : ""}
+                        </span>
+                      )}
                       <StageSignal compact status="ACTIVE" loanStatus={r.loanStatus} dpd={r.dpd} />
                     </td>
                     <td>{dash(r.employer)}</td>
@@ -884,6 +893,14 @@ export default function CollectionsBucketPage() {
                         officerName={r.officerName}
                         stage={r.stage}
                       />
+                      {/* A Recovery case has two officers; the select shows the viewer's own team's — name the other. */}
+                      {r.stage === "RECOVERY" && !recoveryDesk && (
+                        <div className="mt-0.5 whitespace-nowrap text-[11px] text-muted">
+                          {teamOf(role) === "COLLECTION"
+                            ? `Recovery: ${r.recoveryOfficerName ?? "Unallocated"}`
+                            : `Collections: ${r.collectionOfficerName ?? "—"}`}
+                        </div>
+                      )}
                     </td>
                     {!recoveryDesk && (
                       <td>
