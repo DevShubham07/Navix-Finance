@@ -32,9 +32,9 @@ export function mayCloseAtPaid(realRole: string | undefined, role: string | unde
   return realRole === "COLLECTION_HEAD" && role === "COLLECTION_HEAD";
 }
 
-/** Nothing owed: the action has no meaning, so its entry points stay hidden. */
+/** Nothing owed, or the loan is no longer live (e.g. just closed): its entry points stay hidden. */
 function hidden(p: SettleAtPaidPreview | undefined): boolean {
-  return !p || p.blockCode === "NOTHING_OUTSTANDING";
+  return !p || p.blockCode === "NOTHING_OUTSTANDING" || p.blockCode === "LOAN_NOT_LIVE";
 }
 
 /** Nothing paid: closing waives the whole balance — the "Direct close". */
