@@ -15,7 +15,7 @@ import {
   routeForBlockedStart,
 } from "@/lib/api/live-journey";
 import { formatApiError } from "@/lib/api/errors";
-import { ApplicationApiError, journeyApi, publicApi } from "@/lib/api/applications";
+import { ApplicationApiError, borrowerApi, journeyApi, publicApi } from "@/lib/api/applications";
 import { normalizeMobile } from "@/lib/utils";
 import { productFromParam } from "@/lib/partner-loans";
 
@@ -70,6 +70,13 @@ export default function SignupStartPage() {
       })
       .then(async (session) => {
         if (!session || !live) return;
+        // Signed in with no application of any status: choose a product first, as after OTP.
+        const mine = await borrowerApi.myApplications().catch(() => null);
+        if (!live) return;
+        if (mine && mine.length === 0) {
+          router.replace("/signup/choose");
+          return;
+        }
         const app = await createOrResumeDraft(session);
         writeStoredAppId(app.id);
         const route = await journeyApi
