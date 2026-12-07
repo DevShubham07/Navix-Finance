@@ -71,6 +71,7 @@ class CustomerServiceTest {
     @Mock private com.navix.loan.repository.ApplicationRejectionRepository rejectionRepository;
     @Mock private com.navix.common.blocklist.BlocklistMirror blocklistMirror;
     @Mock private CustomerBlocklistKeys blocklistKeys;
+    @Mock private com.navix.loan.kft.KftReferralRepository kftReferralRepository;
 
     private CustomerService service;
 
@@ -83,7 +84,7 @@ class CustomerServiceTest {
                 staffDirectory, applicationActorDirectory, collectionCaseDirectory,
                 jdbc, creditBriefService, documentRepository, bureauStateService,
                 verificationFailureService, providerAttempts, verificationRepository, referenceRepository, otpVerifier, borrowerIdentity, eventPublisher,
-                loanMath, bookQuery, trustSignals, rejectionRepository, blocklistMirror, blocklistKeys);
+                loanMath, bookQuery, trustSignals, rejectionRepository, blocklistMirror, blocklistKeys, kftReferralRepository);
         lenient().when(ownerRepository.findAll()).thenReturn(List.of());
         // Nothing outstanding by default: an unstubbed mock returns null, and the summary
         // dereferences the reason. Tests about a specific failure stub this themselves.

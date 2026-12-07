@@ -5,13 +5,13 @@ export const html = `<section class="page active" id="products">
   <div class="page-hero"><div class="wrap">
     <div class="crumb"><a href="/" data-link="">Home</a> &nbsp;/&nbsp; Loan Products</div>
     <h1>Loan products built for real life</h1>
-    <p>Flexible, short-term financing with transparent terms. More products are on the way — here's what's live today.</p>
+    <p>Our own payday loan, plus business and personal loans from partner lenders on Aurix. Here's what's available today.</p>
   </div></div>
 
   <div class="sec"><div class="wrap">
     <div class="pcard reveal" style="flex-direction:column;border:2px solid var(--gold-400);box-shadow:var(--shadow-md)">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:16px;width:100%">
-        <div><span class="ptag" style="background:var(--success);color:#fff">● Live now</span><h3 style="font-size:1.7rem;margin:10px 0 6px">Instant Personal Loan</h3><p style="max-width:520px">Quick personal loans for any purpose — medical emergencies, education, travel, bills or a cash-flow gap before payday. Fully digital, disbursed by our RBI-registered NBFC partner, MLB Securities Private Limited.</p></div>
+        <div><span class="ptag" style="background:var(--success);color:#fff">● Live now</span><h3 style="font-size:1.7rem;margin:10px 0 6px">Payday Loan</h3><p style="max-width:520px">Quick personal loans for any purpose — medical emergencies, education, travel, bills or a cash-flow gap before payday. Fully digital, disbursed by our RBI-registered NBFC partner, MLB Securities Private Limited.</p></div>
         <a href="/signup/start" class="btn btn-gold" data-link="">Apply Now</a>
       </div>
       <div class="grid-3" style="width:100%;margin-top:26px;gap:16px">
@@ -22,14 +22,13 @@ export const html = `<section class="page active" id="products">
     </div>
 
     <div class="grid-3" style="margin-top:26px">
-      <div class="fcard reveal" style="opacity:.92"><span class="ptag" style="background:var(--cream-200);color:var(--gold-700)">Coming soon</span><h3 style="margin-top:12px">Salary Advance</h3><p>Draw a portion of your earned salary instantly, repay on payday. Designed for recurring short-term needs.</p></div>
-      <div class="fcard reveal d1" style="opacity:.92"><span class="ptag" style="background:var(--cream-200);color:var(--gold-700)">Coming soon</span><h3 style="margin-top:12px">Business Loan</h3><p>Flexible working-capital financing for entrepreneurs and small businesses to fuel growth.</p></div>
-      <div class="fcard reveal d2" style="opacity:.92"><span class="ptag" style="background:var(--cream-200);color:var(--gold-700)">Coming soon</span><h3 style="margin-top:12px">Education Loan</h3><p>Affordable funding for courses, certifications and skilling — for studies in India and abroad.</p></div>
+      <div class="fcard reveal"><span class="ptag" style="background:var(--cream-200);color:var(--gold-700)">Via partner lenders on Aurix</span><h3 style="margin-top:12px">Business Loan</h3><p>Funds to run or grow your business, from partner lenders. Offered through Aurix, a platform of Knight Fintech Private Limited. You complete the application on Aurix; the lender decides approval, pricing and disbursal.</p><p style="margin-top:14px"><a href="/signup/start?product=business" class="btn btn-navy" data-link="">Explore</a></p></div>
+      <div class="fcard reveal d1"><span class="ptag" style="background:var(--cream-200);color:var(--gold-700)">Via partner lenders on Aurix</span><h3 style="margin-top:12px">Personal Loan</h3><p>A longer-term personal loan with monthly EMIs, from partner lenders. Offered through Aurix, a platform of Knight Fintech Private Limited. You complete the application on Aurix; the lender decides approval, pricing and disbursal.</p><p style="margin-top:14px"><a href="/signup/start?product=personal" class="btn btn-navy" data-link="">Explore</a></p></div>
     </div>
   </div></div>
 
   <div class="sec" style="background:var(--grad-cream);padding-top:72px"><div class="wrap">
-    <div class="sec-head"><span class="eyebrow center reveal">Every product includes</span><h2 class="reveal d1">The DhanBoost promise</h2></div>
+    <div class="sec-head"><span class="eyebrow center reveal">Every DhanBoost payday loan includes</span><h2 class="reveal d1">The DhanBoost promise</h2></div>
     <div class="grid-4">
       <div class="fcard reveal"><div class="fico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6 9 17l-5-5"></path></svg></div><h3 style="font-size:1.1rem">No advance fees</h3><p style="font-size:.9rem">You never pay anything before your loan is disbursed.</p></div>
       <div class="fcard reveal d1"><div class="fico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"></path><path d="M7 14l4-4 3 3 5-6"></path></svg></div><h3 style="font-size:1.1rem">No pre-closure charge</h3><p style="font-size:.9rem">Repay early and save.</p></div>

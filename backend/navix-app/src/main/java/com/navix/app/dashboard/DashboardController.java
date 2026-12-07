@@ -43,6 +43,7 @@ public class DashboardController {
 
     private final DashboardService service;
     private final RecoveryDashboardService recovery;
+    private final PartnerLoansDashboardService partnerLoans;
 
     /**
      * The Recovery dashboard — the cases the Collection Head has sent to Recovery. Views ADMIN, RECOVERY_HEAD and
@@ -55,6 +56,14 @@ public class DashboardController {
                                                                     @RequestParam(required = false) String staffIds) {
         LocalDate[] p = DashboardService.period(from, to);
         return ApiResponse.ok(recovery.recovery(scope(view, staffIds), p[0], p[1]));
+    }
+
+    /** Admin "Partner loans" tab: KFT (Aurix) handovers. ADMIN only, enforced in the service. */
+    @GetMapping("/partner-loans")
+    public ApiResponse<PartnerLoansDashboardService.PartnerLoans> partnerLoans(
+            @RequestParam(required = false) String product, @RequestParam(required = false) String from,
+            @RequestParam(required = false) String to) {
+        return ApiResponse.ok(partnerLoans.partnerLoans(product, from, to));
     }
 
     @GetMapping("/snapshot")

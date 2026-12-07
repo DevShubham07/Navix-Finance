@@ -33,6 +33,7 @@ import {
   type BorrowerMilestoneIcon,
 } from "@/lib/borrower-next-milestone";
 import { ReferralCard } from "@/components/borrower/referral-card";
+import { PartnerLoansCard } from "@/components/borrower/partner-loans-card";
 import { LoanDetailsDialog } from "@/components/borrower/loan-details-dialog";
 import { PaymentHelp } from "@/components/borrower/payment-help";
 import { LoanLetters } from "@/components/borrower/loan-letters";
@@ -240,6 +241,8 @@ export default function DashboardPage() {
               <li><Link href="/profile" className="-mx-2 block rounded px-2 py-2 text-ink hover:bg-grey-100 hover:text-navy">Profile &amp; KYC</Link></li>
             </ul>
           </div>
+
+          <PartnerLoansCard />
 
           <ReferralCard />
         </aside>

@@ -3,8 +3,21 @@
 import * as React from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useOnboardingStore } from "@/stores/application-store";
-import { readStoredAppId } from "@/lib/api/live-journey";
-import { borrowerApi, journeyApi, type ProfileInput, type ProfileView } from "@/lib/api/applications";
+import {
+  createOrResumeDraft,
+  readStoredAppId,
+  routeForBlockedStart,
+  writeStoredAppId,
+  type BorrowerSession,
+} from "@/lib/api/live-journey";
+import {
+  ApplicationApiError,
+  borrowerApi,
+  journeyApi,
+  type ApplicationView,
+  type ProfileInput,
+  type ProfileView,
+} from "@/lib/api/applications";
 import { useMounted } from "@/hooks/use-mounted";
 export { ONBOARDING_STEPS } from "@/lib/onboarding-config";
 
@@ -71,6 +84,39 @@ export async function saveProfileSlice(appId: number, slice: ProfileInput): Prom
 export async function completeStep(appId: number, step: string, router: { push: (h: string) => void }, next: string) {
   await journeyApi.advance(appId, step).catch(() => {});
   router.push(next);
+}
+
+/**
+ * Today's post-OTP intake start: create (or resume) the DRAFT, save screen 1's inputs, record the OTP step and
+ * go to set-password. Shared by /signup/otp (returning borrowers) and /signup/choose (Payday). Throws on any
+ * failure the caller should surface; a blocked start routes to the matching screen instead.
+ */
+export async function beginPaydayIntake(
+  session: BorrowerSession,
+  draft: { mobile: string; pan: string; termsVersion: string; pepDeclared: boolean },
+  setAppId: (id: number) => void,
+  router: { push: (h: string) => void; replace: (h: string) => void },
+): Promise<void> {
+  let app: ApplicationView;
+  try {
+    app = await createOrResumeDraft(session);
+  } catch (e) {
+    // One advance at a time: a live loan/application blocks a new one. Send them to the
+    // matching screen rather than surfacing a raw error.
+    const dest = e instanceof ApplicationApiError ? routeForBlockedStart(e.code) : null;
+    router.replace(dest ?? "/dashboard");
+    return;
+  }
+  setAppId(app.id);
+  writeStoredAppId(app.id);
+  // Screen 1's inputs land now: this is the first moment there is an application to hold them.
+  await saveProfileSlice(app.id, {
+    mobile: draft.mobile,
+    pan: draft.pan,
+    termsVersion: draft.termsVersion,
+    pepDeclared: draft.pepDeclared,
+  });
+  await completeStep(app.id, "OTP", router, "/signup/set-password");
 }
 
 /**

@@ -124,6 +124,9 @@ export function InfoTooltip({ content, className, label = "More information", si
         type="button"
         aria-label={label}
         aria-expanded={open}
+        // Keyboard focus opens it too (hover and tap are handled on the wrapper / click).
+        onFocus={(e) => { if (e.currentTarget.matches(":focus-visible")) { cancelClose(); openedBy.current = "hover"; setOpen(true); } }}
+        onBlur={scheduleClose}
         onClick={(e) => {
           e.preventDefault();
           e.stopPropagation();

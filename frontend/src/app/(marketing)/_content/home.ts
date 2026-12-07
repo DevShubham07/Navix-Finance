@@ -8,15 +8,20 @@ export const html = `<section class="page active" id="home">
   <div class="hero"><span class="hero-blob hb-1"></span><span class="hero-blob hb-2"></span><div class="wrap"><div class="hero-grid">
     <div>
       <span class="eyebrow reveal d1">Digital Lending Platform</span>
-      <h1 class="hero-h1" aria-label="Instant personal loans. Fully digital. Fairly priced.">
-        <span class="hl"><span class="w" style="--i:0">Instant</span> <span class="w" style="--i:1">personal</span> <span class="w" style="--i:2">loans.</span></span><br>
-        <span class="hl l2"><span class="w" style="--i:3">Fully</span> <span class="w" style="--i:4">digital.</span></span><br>
-        <span class="hl l3"><span class="w" style="--i:5">Fairly</span> <span class="w" style="--i:6">priced.</span></span>
+      <h1 class="hero-h1" aria-label="Payday, business and personal loans. One place.">
+        <span class="hl"><span class="w" style="--i:0">Payday,</span> <span class="w" style="--i:1">business</span></span><br>
+        <span class="hl l2"><span class="w" style="--i:2">and</span> <span class="w" style="--i:3">personal</span> <span class="w" style="--i:4">loans.</span></span><br>
+        <span class="hl l3"><span class="w" style="--i:5">One</span> <span class="w" style="--i:6">place.</span></span>
       </h1>
-      <p class="lead reveal d3">A paperless application and transparent terms, from first tap to funds in your account. Borrow ₹5,000 to ₹10,00,000 with no advance fees, ever.</p>
+      <p class="lead reveal d3">Borrow a payday loan from DhanBoost, fully digital with the full cost shown up front. Need a business or personal loan? We connect you to partner lenders on Aurix, a platform of Knight Fintech Private Limited.</p>
       <div class="hero-cta reveal d4">
-        <a href="/signup/start" class="btn btn-gold btn-lg" data-link="">Apply for a Loan <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7"></path></svg></a>
+        <a href="/signup/start" class="btn btn-gold btn-lg" data-link="">Apply now <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7"></path></svg></a>
         <a href="/how-it-works" class="btn btn-ghost btn-lg" data-link="">How It Works</a>
+      </div>
+      <div class="reveal d4" style="display:flex;flex-wrap:wrap;gap:10px;margin:22px 0 4px">
+        <a href="/signup/start?product=payday" data-link="" style="padding:8px 16px;border-radius:999px;border:1px solid var(--line-2);background:#fff;font-weight:700;font-size:.85rem;color:var(--navy-800)">Payday loan</a>
+        <a href="/signup/start?product=business" data-link="" style="padding:8px 16px;border-radius:999px;border:1px solid var(--line-2);background:#fff;font-weight:700;font-size:.85rem;color:var(--navy-800)">Business loan <small style="font-weight:500;color:var(--muted)">via partner lenders</small></a>
+        <a href="/signup/start?product=personal" data-link="" style="padding:8px 16px;border-radius:999px;border:1px solid var(--line-2);background:#fff;font-weight:700;font-size:.85rem;color:var(--navy-800)">Personal loan <small style="font-weight:500;color:var(--muted)">via partner lenders</small></a>
       </div>
       <div class="hero-trust">
         <div class="ht"><span class="htico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"></path></svg></span><div><b>Fully digital</b><small>Apply in minutes</small></div></div>
@@ -30,7 +35,7 @@ export const html = `<section class="page active" id="home">
         <div class="offer-head">
           <div class="offer-id">
             <span class="offer-logo"><img src="/navix-mark-64.png" alt="DhanBoost" width="26" height="26" decoding="async" style="object-fit:contain" /></span>
-            <div><b>DhanBoost</b><small>Personal loan offer</small></div>
+            <div><b>DhanBoost</b><small>Payday loan offer</small></div>
           </div>
           <span class="offer-status" id="offerStatus"><span class="os-dot"></span><span class="os-review">Reviewing</span><span class="os-ok">Approved</span></span>
         </div>
@@ -50,6 +55,16 @@ export const html = `<section class="page active" id="home">
       </div>
     </div>
   </div></div></div>
+
+  <!-- OUR LOAN PRODUCTS -->
+  <div class="sec" id="s-products" style="padding-top:20px"><div class="wrap">
+    <div class="sec-head"><span class="eyebrow center reveal">Our loan products</span><h2 class="reveal d1">Three ways to borrow</h2><p class="reveal d2">Payday loans are offered by DhanBoost. Business and personal loans are offered by partner lenders through Aurix, a platform of Knight Fintech Private Limited. The lender decides approval, pricing and disbursal.</p></div>
+    <div class="grid-3">
+      <div class="fcard reveal"><span class="ptag" style="background:var(--success);color:#fff">Offered by DhanBoost</span><h3 style="margin-top:12px">Payday loan</h3><p>A short salary advance, repaid in one go on your salary day. Fully digital, with the full cost shown up front.</p><p style="margin-top:14px"><a href="/signup/start?product=payday" class="btn btn-gold" data-link="">Apply now</a></p></div>
+      <div class="fcard reveal d1"><span class="ptag" style="background:var(--cream-200);color:var(--gold-700)">Via partner lenders on Aurix</span><h3 style="margin-top:12px">Business loan</h3><p>Funds to run or grow your business, from partner lenders. You complete the application on Aurix (Knight Fintech Private Limited); the lender decides approval, pricing and disbursal.</p><p style="margin-top:14px"><a href="/signup/start?product=business" class="btn btn-navy" data-link="">Explore</a></p></div>
+      <div class="fcard reveal d2"><span class="ptag" style="background:var(--cream-200);color:var(--gold-700)">Via partner lenders on Aurix</span><h3 style="margin-top:12px">Personal loan</h3><p>A longer-term personal loan with monthly EMIs, from partner lenders. You complete the application on Aurix (Knight Fintech Private Limited); the lender decides approval, pricing and disbursal.</p><p style="margin-top:14px"><a href="/signup/start?product=personal" class="btn btn-navy" data-link="">Explore</a></p></div>
+    </div>
+  </div></div>
 
   <!-- WHY CHOOSE -->
   <div class="sec" id="s-why" style="padding-top:20px"><div class="wrap">

@@ -44,6 +44,8 @@ export interface OnboardingDraft {
    * backend does not drive this yet, so it defaults to hidden.
    */
   coApplicantRequired: boolean;
+  /** Product chosen on the homepage (?product=); preselects the /signup/choose card. */
+  product: "" | "payday" | "business" | "personal";
 }
 
 interface OnboardingStore extends OnboardingDraft {
@@ -68,6 +70,7 @@ const EMPTY: OnboardingDraft = {
   termsVersion: "",
   pepDeclared: false,
   coApplicantRequired: false,
+  product: "",
 };
 
 export const useOnboardingStore = create<OnboardingStore>()(

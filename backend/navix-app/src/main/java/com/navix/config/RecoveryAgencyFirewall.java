@@ -66,6 +66,7 @@ public class RecoveryAgencyFirewall extends OncePerRequestFilter {
             "/api/applications/credit-queue",
             "/api/applications/credit-executives",
             "/api/applications/stats",
+            "/api/applications/partner-loans",
             "/api/customers/collection-handover",
             "/api/customers/export",
             "/api/loan/payu-review");

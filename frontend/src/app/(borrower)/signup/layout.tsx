@@ -25,6 +25,8 @@ export default function SignupLayout({ children }: { children: React.ReactNode }
 
   return (
     <div className="bg-ivory">
+      {/* The product chooser comes before the payday wizard, so it gets no step counter. */}
+      {seg === "choose" ? null : (
       <div className="border-b border-line bg-white">
         <div className="container py-5">
           <div className="mb-2 flex items-center justify-between">
@@ -46,6 +48,7 @@ export default function SignupLayout({ children }: { children: React.ReactNode }
           </div>
         </div>
       </div>
+      )}
       <div className="container max-w-content py-10">{children}</div>
     </div>
   );

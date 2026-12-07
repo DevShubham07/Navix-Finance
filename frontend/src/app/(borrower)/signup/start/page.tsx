@@ -17,6 +17,7 @@ import {
 import { formatApiError } from "@/lib/api/errors";
 import { ApplicationApiError, journeyApi, publicApi } from "@/lib/api/applications";
 import { normalizeMobile } from "@/lib/utils";
+import { productFromParam } from "@/lib/partner-loans";
 
 const PAN_RE = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
 
@@ -31,6 +32,13 @@ export default function SignupStartPage() {
   const [touched, setTouched] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string>();
+
+  // Homepage cards link here with ?product=payday|business|personal; /signup/choose preselects it.
+  React.useEffect(() => {
+    // window.location, not useSearchParams: that would need a Suspense boundary for prerender.
+    const p = productFromParam(new URLSearchParams(window.location.search).get("product"));
+    if (p) draft.patch({ product: p.toLowerCase() as "payday" | "business" | "personal" });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   React.useEffect(() => {
     if (!mounted) return;

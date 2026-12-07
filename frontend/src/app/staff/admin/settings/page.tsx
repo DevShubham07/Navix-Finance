@@ -42,6 +42,17 @@ export default function AdminSettingsPage() {
     },
   });
 
+  const partner = useQuery({ queryKey: ["partner-loans-switch"], queryFn: adminApi.partnerLoansSwitch });
+  const [confirmPartnerOff, setConfirmPartnerOff] = React.useState(false);
+  const setPartner = useMutation({
+    mutationFn: (enabled: boolean) => adminApi.setPartnerLoansSwitch(enabled),
+    onSuccess: (s) => {
+      setConfirmPartnerOff(false);
+      qc.setQueryData(["partner-loans-switch"], s);
+      toast.success(s.enabled ? "Partner loans turned on" : "Partner loans turned off");
+    },
+  });
+
   const gateway = useQuery({ queryKey: ["payment-gateway"], queryFn: paymentGatewayApi.status });
   const [confirmGatewayOff, setConfirmGatewayOff] = React.useState(false);
   const setGateway = useMutation({
@@ -150,6 +161,55 @@ export default function AdminSettingsPage() {
             {intake.data.updatedBy && intake.data.updatedAt && (
               <p className="mt-3 text-xs text-muted">
                 Last changed by {intake.data.updatedBy} · {formatDateTime(intake.data.updatedAt)}
+              </p>
+            )}
+          </>
+        ) : null}
+      </section>
+
+      <section className="mb-8 max-w-2xl rounded border border-line bg-white p-5 shadow-sm">
+        <div className="mb-1 text-sm font-semibold text-navy">Partner loans (Aurix / Knight Fintech)</div>
+        <p className="mb-3 text-xs text-muted">
+          Business and personal loans from partner lenders. Off hides the options everywhere (borrowers see
+          &quot;Coming soon&quot;). Handovers already made are unaffected.
+        </p>
+        {partner.isLoading ? (
+          <Skeleton variant="line" rows={2} />
+        ) : partner.error ? (
+          <ErrorState error={partner.error} onRetry={() => void partner.refetch()} />
+        ) : partner.data ? (
+          <>
+            <ToggleRow
+              label="Offer partner loans"
+              description={`${partner.data.enabled ? "On." : "Off."} ${
+                partner.data.configured ? "Credentials configured." : "Not configured: borrowers cannot be handed over."
+              } ${
+                partner.data.allowlistSize > 0
+                  ? `Allowlist: ${partner.data.allowlistSize} number${partner.data.allowlistSize === 1 ? "" : "s"}.`
+                  : "Open to everyone."
+              }`}
+              on={partner.data.enabled}
+              disabled={setPartner.isPending}
+              onChange={(on) => (on ? setPartner.mutate(true) : setConfirmPartnerOff(true))}
+            />
+            {confirmPartnerOff && (
+              <div role="alertdialog" aria-label="Turn off partner loans" className="mt-3 rounded border border-warning-500 bg-warning-50 p-3 text-sm">
+                <p className="font-semibold text-ink">Turn off partner loans?</p>
+                <p className="mt-1 text-xs text-muted">Borrowers will see Business and Personal loans as &quot;Coming soon&quot; until you turn this back on.</p>
+                <div className="mt-3 flex gap-2">
+                  <button className="btn btn-navy" disabled={setPartner.isPending} onClick={() => setPartner.mutate(false)}>
+                    Yes, turn off
+                  </button>
+                  <button className="btn" disabled={setPartner.isPending} onClick={() => setConfirmPartnerOff(false)}>
+                    Keep on
+                  </button>
+                </div>
+              </div>
+            )}
+            {setPartner.error && <p className="mt-2 text-sm text-error-700">{errMessage(setPartner.error)}</p>}
+            {partner.data.updatedBy && partner.data.updatedAt && (
+              <p className="mt-3 text-xs text-muted">
+                Last changed by {partner.data.updatedBy} · {formatDateTime(partner.data.updatedAt)}
               </p>
             )}
           </>

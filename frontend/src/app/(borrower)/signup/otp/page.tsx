@@ -7,16 +7,13 @@ import { CheckCircle2 } from "lucide-react";
 import { OtpInput } from "@/components/borrower/otp-input";
 import { WizardActions } from "@/components/borrower/wizard-actions";
 import { Reassurance } from "@/components/borrower/reassurance";
-import { useOnboarding, saveProfileSlice, completeStep } from "@/lib/onboarding";
+import { useOnboarding, beginPaydayIntake } from "@/lib/onboarding";
 import {
   ensureBorrowerSession,
-  createOrResumeDraft,
   requestBorrowerOtp,
-  routeForBlockedStart,
-  writeStoredAppId,
   type OtpRequestResult,
 } from "@/lib/api/live-journey";
-import { ApplicationApiError, type ApplicationView } from "@/lib/api/applications";
+import { ApplicationApiError, borrowerApi } from "@/lib/api/applications";
 import { formatApiError } from "@/lib/api/errors";
 
 const MAX_RESENDS = 3;
@@ -77,26 +74,14 @@ export default function SignupOtpPage() {
       // same reason. Must run after the cookie is set and before createOrResumeDraft populates caches.
       queryClient.clear();
 
-      let app: ApplicationView;
-      try {
-        app = await createOrResumeDraft(session);
-      } catch (e) {
-        // One advance at a time: a live loan/application blocks a new one. Send them to the
-        // matching screen rather than surfacing a raw error.
-        const dest = e instanceof ApplicationApiError ? routeForBlockedStart(e.code) : null;
-        router.replace(dest ?? "/dashboard");
+      // A brand-new borrower (no application of any status) chooses a product first. Any error here
+      // falls back to today's flow.
+      const mine = await borrowerApi.myApplications().catch(() => null);
+      if (mine && mine.length === 0) {
+        router.replace("/signup/choose");
         return;
       }
-      setAppId(app.id);
-      writeStoredAppId(app.id);
-      // Screen 1's inputs land now — this is the first moment there is an application to hold them.
-      await saveProfileSlice(app.id, {
-        mobile,
-        pan: draft.pan,
-        termsVersion: draft.termsVersion,
-        pepDeclared: draft.pepDeclared,
-      });
-      await completeStep(app.id, "OTP", router, "/signup/set-password");
+      await beginPaydayIntake(session, draft, setAppId, router);
     } catch (e) {
       setError(formatApiError(e, "Something went wrong — please try again."));
       setBusy(false);

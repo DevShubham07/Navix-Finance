@@ -8,6 +8,7 @@ import { CalendarTab } from "./tabs/calendar-tab";
 import { CollectionAllocationTab } from "./tabs/collection-allocation-tab";
 import { CompaniesTab } from "./tabs/companies-tab";
 import { MapTab } from "./tabs/map-tab";
+import { PartnerLoansTab } from "./tabs/partner-loans-tab";
 import { RecoveryTab } from "./tabs/recovery-tab";
 import { CreditReportTab, SalesReportTab } from "./tabs/staff-report-tab";
 import { TeamPerformance } from "./tabs/team-performance";
@@ -37,7 +38,8 @@ export type AdminTabId =
   | "credit-report"
   | "sales-report"
   | "allocation"
-  | "recovery";
+  | "recovery"
+  | "partner-loans";
 
 export const ADMIN_TABS: { id: AdminTabId; label: string }[] = [
   { id: "snapshot", label: "Business Snapshot" },
@@ -50,6 +52,7 @@ export const ADMIN_TABS: { id: AdminTabId; label: string }[] = [
   { id: "allocation", label: "Collection Allocation" },
   // The cases the Collection Head sent to Recovery — its own tab so the collections figures above stay as they were.
   { id: "recovery", label: "Hard Recovery" },
+  { id: "partner-loans", label: "Partner loans" },
 ];
 
 export const ADMIN_TAB_REGISTRY: Record<AdminTabId, React.ComponentType<DashTabProps>> = {
@@ -62,6 +65,7 @@ export const ADMIN_TAB_REGISTRY: Record<AdminTabId, React.ComponentType<DashTabP
   "sales-report": SalesReportTab,
   allocation: CollectionAllocationTab,
   recovery: RecoveryTab,
+  "partner-loans": PartnerLoansTab,
 };
 
 export const ROLE_VIEW_REGISTRY: Record<Exclude<DashView, "ADMIN">, React.ComponentType<DashTabProps>> = {

@@ -1474,6 +1474,19 @@ async function putToPresignedUrl(url: string, body: Blob, contentType: string): 
 const BORROWER_BASE = "/api/borrower/applications";
 const BORROWER_LOAN_BASE = "/api/borrower/loan";
 
+// --- Partner loans (Aurix / Knight Fintech) -------------------------------------------------
+
+export type PartnerProduct = "BUSINESS" | "PERSONAL";
+export type PartnerSource = "SIGNUP" | "DASHBOARD";
+
+export const partnerLoansApi = {
+  /** `available` is false when the switch is off, credentials are missing, or this mobile is not allowlisted. */
+  availability: () => bff<{ available: boolean }>(`${BORROWER_BASE}/partner-loans/availability`, "GET"),
+  /** Logs consent, mints the handover link. Errors: PARTNER_UNAVAILABLE | PARTNER_NOT_AVAILABLE | CONSENT_REQUIRED. */
+  handover: (body: { product: PartnerProduct; source: PartnerSource; consentVersion: string; consentGiven: true }) =>
+    bff<{ url: string }>(`${BORROWER_BASE}/partner-loans/handover`, "POST", body),
+};
+
 // --- Onboarding-paused waitlist (`/api/onboarding-waitlist`) ---------------------------------
 
 export type OnboardingGateState = "OPEN" | "FORM" | "SUBMITTED";
@@ -4084,6 +4097,28 @@ function dashQs(p: DashParams, extra?: Record<string, string | number | undefine
   return `?${qs.toString()}`;
 }
 
+/** `GET /api/dashboard/partner-loans` (ADMIN). */
+export interface PartnerLoanRecord {
+  id: number;
+  createdAt: string;
+  customerId: number;
+  mobile: string;
+  partnerCustomerId: string;
+  product: PartnerProduct;
+  source: PartnerSource;
+  status: "SENT" | "FAILED";
+  errorCode: string | null;
+  utmCode: string | null;
+  consentAt: string;
+}
+export interface DashPartnerLoans {
+  totals: { handovers: number; uniqueCustomers: number; sent: number; failed: number };
+  byProduct: Record<PartnerProduct, { handovers: number; sent: number; failed: number }>;
+  bySource: Record<PartnerSource, number>;
+  daily: { date: string; business: number; personal: number; failed: number }[];
+  records: PartnerLoanRecord[];
+}
+
 /** `GET /api/dashboard/recovery` — mirrors `RecoveryDashboardService.Recovery`. Money is paise. */
 export interface DashRecovery {
   /** First DPD on which a case may be sent to Recovery (7 = more than 6 days past due). */
@@ -4161,6 +4196,13 @@ export const dashboardApi = {
   roleView: (p: DashParams) => bff<DashRoleView>(`${DASH_BASE}/role-view${dashQs(p)}`, "GET"),
   /** The Recovery dashboard (cases sent to Recovery). Views ADMIN / RECOVERY_HEAD / RECOVERY_EXECUTIVE. */
   recovery: (p: DashParams) => bff<DashRecovery>(`${DASH_BASE}/recovery${dashQs(p)}`, "GET"),
+  /** Partner-loan (Aurix) handovers, ADMIN only. `product` ALL|BUSINESS|PERSONAL. */
+  partnerLoans: (p: { product: "ALL" | PartnerProduct; from?: string; to?: string }) => {
+    const qs = new URLSearchParams({ product: p.product });
+    if (p.from) qs.set("from", p.from);
+    if (p.to) qs.set("to", p.to);
+    return bff<DashPartnerLoans>(`${DASH_BASE}/partner-loans?${qs.toString()}`, "GET");
+  },
   records: (p: DashRecordsParams) =>
     bff<DashRecords>(
       `${DASH_BASE}/records${dashQs(p, {
@@ -4337,7 +4379,21 @@ export interface ClosureLetterBatch {
   nextAfterLoanId: number | null;
 }
 
+export interface PartnerLoansSwitch {
+  enabled: boolean;
+  /** The Aurix audience secret is set on this server. */
+  configured: boolean;
+  /** Mobiles allowed while testing; 0 = open to everyone. */
+  allowlistSize: number;
+  updatedBy: string | null;
+  updatedAt: string | null;
+}
+
 export const adminApi = {
+  /** Partner-loans (Aurix) on/off switch (ADMIN). */
+  partnerLoansSwitch: () => bff<PartnerLoansSwitch>("/api/staff/partner-loans-switch", "GET"),
+  setPartnerLoansSwitch: (enabled: boolean) =>
+    bff<PartnerLoansSwitch>("/api/staff/partner-loans-switch", "PUT", { enabled }),
   /** Closure-letter backfill preview (ADMIN). Reads only. */
   closureLetterStatus: () => bff<ClosureLetterStatus>("/api/admin/loans/closure-letters", "GET"),
   /** File the NOC / closure letter for one batch of closed loans after `afterLoanId` (ADMIN). Sends nothing. */

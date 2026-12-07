@@ -123,6 +123,17 @@ navix:
     # The lender's own settlement account a NACH debit pays into. Blank = DebitService refuses to present.
     corporate-account-number: ${NAVIX_DIGIO_CORPORATE_ACCOUNT_NUMBER:}
     expire-in-days: ${NAVIX_DIGIO_EXPIRE_IN_DAYS:7}
+  kft:
+    # Knight Fintech (Aurix) partner loans. Needs the `kft-referral` flag ON, a non-blank audience-secret (SSM
+    # /navix/<env>/navix/kft/audience-secret, never committed) and, when allowed-mobiles is set, a listed mobile.
+    # Defaults are the UAT host; production host + secret are swapped in SSM.
+    auth-base-url: ${NAVIX_KFT_AUTH_BASE_URL:https://nx-auth-api-uat.aurix-partner.com}
+    audience-secret: ${NAVIX_KFT_AUDIENCE_SECRET:}
+    utm-source: ${NAVIX_KFT_UTM_SOURCE:NX}
+    partner-code: ${NAVIX_KFT_PARTNER_CODE:NX}
+    api-version: ${NAVIX_KFT_API_VERSION:v3}
+    # Comma-separated 10-digit mobiles allowed to use partner loans; blank = everyone.
+    allowed-mobiles: ${NAVIX_KFT_ALLOWED_MOBILES:}
   payu:
     # PayU Hosted Checkout for loan repayments. Off unless the `payu-repayment` feature_flag row is enabled.
     # Credentials come from SSM /navix/<env>/navix/payu/... (never committed). Defaults are the TEST hosts;

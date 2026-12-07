@@ -139,6 +139,7 @@ public class CustomerService {
     private final ApplicationRejectionRepository rejectionRepository;
     private final BlocklistMirror blocklistMirror;
     private final CustomerBlocklistKeys blocklistKeys;
+    private final com.navix.loan.kft.KftReferralRepository kftReferralRepository;
 
     /**
      * Roles that see the ENTIRE customer book. Everyone else who holds {@code customer:view} is
@@ -1904,6 +1905,17 @@ public class CustomerService {
                     + (c.getCallbackOn() != null ? " · callback " + c.getCallbackOn() : "")
                     + (c.getNotes() != null && !c.getNotes().isBlank() ? " · " + c.getNotes() : "");
             out.add(new ActivityEntry("CALL", null, "Call", detail, c.getCreatedBy(), c.getCreatedAt()));
+        }
+
+        // 5. Partner-loan handovers to KFT / Aurix.
+        for (var k : kftReferralRepository.findByCustomerIdOrderByIdDesc(customerId)) {
+            out.add(new ActivityEntry("PARTNER_LOAN", null,
+                    "Sent to partner lender (" + ("BUSINESS".equals(k.getProduct()) ? "Business" : "Personal")
+                            + " loan) via Aurix — " + k.getStatus()
+                            + ("FAILED".equals(k.getStatus()) && k.getErrorCode() != null
+                            ? ": " + k.getErrorCode() : ""),
+                    "From " + k.getSource().toLowerCase() + " · consent " + k.getConsentVersion(),
+                    "BORROWER", k.getCreatedAt()));
         }
 
         out.sort(Comparator.comparing(ActivityEntry::at,

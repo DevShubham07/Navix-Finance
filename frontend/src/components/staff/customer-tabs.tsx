@@ -111,6 +111,7 @@ const TYPE_STYLE: Record<string, string> = {
   UPLOAD: "bg-grey-200 text-navy",
   REMARK: "bg-grey-100 text-muted",
   CALL: "bg-success-50 text-success-700",
+  PARTNER_LOAN: "bg-gold-50 text-gold-dark",
 };
 
 export function CustomerTabBody({

@@ -13,7 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
  * methods. Reads hit the DB directly (no caching) so a {@code UPDATE feature_flag ...} takes effect on
  * the very next call, with no redeploy or cache bust. Exceptions, each upserting its own row from an
  * ADMIN-only endpoint: {@code onboarding-paused} ({@code OnboardingWaitlistService.setPaused}),
- * {@code applications-closed} ({@code IntakeSwitchService}), {@code payu-repayment}, and the BRE rules
+ * {@code applications-closed} ({@code IntakeSwitchService}), {@code payu-repayment}, {@code kft-referral} ({@code KftSwitchService}), and the BRE rules
  * tab ({@code BreRuleService}: {@code bre-*} keys and {@code bureau-auto-reject}).
  *
  * <p>Any feature gates itself with {@code featureFlags.isEnabled("its-key")}; when the row is absent the
