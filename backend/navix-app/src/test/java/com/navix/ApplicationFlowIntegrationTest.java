@@ -246,7 +246,15 @@ class ApplicationFlowIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("DRAFT"))
                 .andReturn();
-        return data(result).get("id").asLong();
+        long appId = data(result).get("id").asLong();
+        // Intake DigiLocker is mandatory before submit-kyc (DIGILOCKER_REQUIRED); these flows start past it.
+        ApplicationVerification aadhaar = new ApplicationVerification();
+        aadhaar.setApplicationId(appId);
+        aadhaar.setCheckType(ApplicationVerificationService.AADHAAR);
+        aadhaar.setStatus(ApplicationVerificationService.PASS);
+        aadhaar.setProvider("TEST");
+        verificationRepository.save(aadhaar);
+        return appId;
     }
 
     private void recordEsign(long appId) {
