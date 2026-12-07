@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, FileCheck2, Phone, UploadCloud } from "lucide-react";
 import { useOnboarding } from "@/lib/onboarding";
-import { borrowerApi, journeyApi, verificationApi } from "@/lib/api/applications";
+import { borrowerApi, journeyApi, verificationApi, ApplicationApiError } from "@/lib/api/applications";
 import { formatApiError } from "@/lib/api/errors";
 import { compressImage } from "@/lib/compress-image";
 import { BRAND } from "@/lib/brand";
@@ -53,7 +53,14 @@ export default function SignupSubmittedPage() {
         // Best-effort pointer update; the status leaving DRAFT is what really ends the intake.
         return journeyApi.advance(appId, "SUBMITTED").catch(() => {});
       })
-      .catch((e) => setError(formatApiError(e, "We couldn't submit your application.")));
+      .catch((e) => {
+        // Intake no longer lets a file reach submission without Aadhaar proof from DigiLocker.
+        if (e instanceof ApplicationApiError && e.code === "DIGILOCKER_REQUIRED") {
+          router.replace("/signup/digilocker");
+          return;
+        }
+        setError(formatApiError(e, "We couldn't submit your application."));
+      });
   }, [mounted, appId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const upload = (docType: string) => async (e: React.ChangeEvent<HTMLInputElement>) => {

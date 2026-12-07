@@ -76,7 +76,7 @@ export default function SignupBankPage() {
         salaryAccountMobile: mobile,
       });
       if (needStatements) await uploadBankStatements(appId, statements, statementPassword);
-      await completeStep(appId, "BANK", router, aaOn ? "/signup/account-aggregator" : "/signup/payslips");
+      await completeStep(appId, "BANK", router, "/signup/payslips");
     } catch (err) {
       setError(formatApiError(err, "Could not save — please try again."));
       setBusy(false);

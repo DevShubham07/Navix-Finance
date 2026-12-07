@@ -5,7 +5,7 @@ import { stepInfo } from "@/lib/domain/journey-steps";
 
 describe("stepInfo", () => {
   it("maps intake and offer steps", () => {
-    expect(stepInfo("PAYSLIPS")).toMatchObject({ journey: "intake", label: "Payslips", n: 9, total: 13 });
+    expect(stepInfo("PAYSLIPS")).toMatchObject({ journey: "intake", label: "Payslips", n: 9, total: 14 });
     expect(stepInfo("OFFER_ESIGN")).toMatchObject({ journey: "offer", label: "eSign", n: 11, total: 14 });
     expect(stepInfo("OFFER_MANDATE")).toMatchObject({ journey: "offer", label: "Mandate", n: 14, total: 14 });
   });
@@ -19,7 +19,7 @@ describe("StageSignal", () => {
   const label = () => screen.getByRole("img").getAttribute("aria-label");
   it("DRAFT with intake step", () => {
     render(<StageSignal status="DRAFT" journeyStep="PAYSLIPS" />);
-    expect(screen.getByText("Signup · Payslips (9/13)")).toBeTruthy();
+    expect(screen.getByText("Signup · Payslips (9/14)")).toBeTruthy();
   });
   it("SANCTIONED with offer step", () => {
     render(<StageSignal status="SANCTIONED" journeyStep="OFFER_ESIGN" />);

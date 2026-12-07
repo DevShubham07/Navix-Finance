@@ -122,18 +122,18 @@ public final class BreRuleCatalog {
                 days(T_BUREAU_BLOCK_DAYS, "Block days", 90)));
         r.add(auto(AADHAAR_MISMATCH, "bre-aadhaar-mismatch-reject", true,
                 "Typed Aadhaar number does not match the PAN record or DigiLocker",
-                "The 12-digit Aadhaar the borrower typed against the masked Aadhaar on the PAN record and the one DigiLocker returns (last four digits).",
+                "The 12-digit Aadhaar the borrower typed against the masked Aadhaar on the PAN record and the one DigiLocker returns (last four digits). DigiLocker now runs in the intake (before the bank step); the typed number is compared with it at the consent step, before the PAN call and the other paid checks.",
                 "File rejected as FRAUD_REJECTED and the mobile is blocked. When off, the mismatch is still recorded as evidence for staff but the check does not fail and nobody is rejected.",
-                "ApplicationVerificationService.verifyPan; completeDigilocker",
+                "ApplicationVerificationService.verifyPan (consent pre-check); digilockerComplete",
                 days(T_FRAUD_BLOCK_DAYS, "Fraud block days", 365)));
         r.add(auto(DOB_MISMATCH, "bre-dob-mismatch-reject", true,
                 "Date of birth entered does not match DigiLocker",
-                "The DOB typed at intake against the DOB on the DigiLocker Aadhaar (1 Jan is compared by year only). Uses the same fraud block days as the Aadhaar mismatch rule.",
-                "File rejected as FRAUD_REJECTED. When off, the mismatch is kept as evidence and the Aadhaar DOB replaces the typed one on the profile.",
-                "ApplicationVerificationService.completeDigilocker"));
+                "The DOB the borrower types at the consent step against the DOB on the DigiLocker Aadhaar fetched earlier in the intake (1 Jan is compared by year only); compared before the PAN call and the other paid checks. In the offer journey it is compared at DigiLocker. Uses the same fraud block days as the Aadhaar mismatch rule.",
+                "File rejected as FRAUD_REJECTED. When off, the mismatch is kept as evidence and, in the offer journey, the Aadhaar DOB replaces the typed one on the profile.",
+                "ApplicationVerificationService.verifyPan (consent pre-check); digilockerComplete"));
         r.add(auto(AADHAAR_DUPLICATE_REJECT, "bre-aadhaar-duplicate-reject", true,
                 "Aadhaar already on another customer's submitted file",
-                "At submit-kyc, the typed Aadhaar number against every other customer's submitted application.",
+                "At the consent step (before the paid checks) and again at submit-kyc, the typed Aadhaar number against every other customer's submitted application.",
                 "File rejected permanently (AADHAAR_DUPLICATE) with a reference to the earlier case. When off, the file proceeds (the duplicate is still flagged for review).",
                 "ApplicationVerificationService.rejectIfAadhaarDuplicate"));
         r.add(auto(AADHAAR_DUPLICATE_SANCTION_BLOCK, "bre-aadhaar-duplicate-sanction-block", true,
@@ -154,7 +154,7 @@ public final class BreRuleCatalog {
                 "ApplicationFlowService.reborrow"));
         r.add(auto(PINCODE_BLOCKED_REJECT, "bre-pincode-blocked-reject", true,
                 "New customer from a blocked pin code is rejected",
-                "A new customer's (no loan on record, not a reborrow) verified pin code: the PAN record's zip at intake, the DigiLocker Aadhaar address and the geolocation address in the offer journey. A typed address is not checked. The list is managed below.",
+                "A new customer's (no loan on record, not a reborrow) verified pin code: the DigiLocker Aadhaar address (now at intake, before the bank step, and in the offer journey for older files), the PAN record's zip at the consent step and the geolocation address in the offer journey. A typed address is not checked. The list is managed below.",
                 "File rejected permanently (PINCODE_BLOCKED); the borrower sees a neutral not-eligible screen. Returning borrowers are never checked. When off, a blocked pin is still marked on the check as evidence but nobody is rejected.",
                 "ApplicationVerificationService.verifyPan / completeDigilocker / verifyAddress; BlockedPincodeService"));
 

@@ -91,6 +91,11 @@ class JourneyServiceTest {
         } else if (step.ordinal() > JourneyService.Step.AADHAAR.ordinal()) {
             docs(ApplicationVerificationService.AADHAAR_CARD_FRONT, ApplicationVerificationService.AADHAAR_CARD_BACK);
         }
+        // Intake DigiLocker (any AADHAAR row) and the payslips check are proven by verification rows.
+        List<ApplicationVerification> rows = new java.util.ArrayList<>();
+        if (step.ordinal() > JourneyService.Step.DIGILOCKER.ordinal()) rows.add(check(ApplicationVerificationService.AADHAAR));
+        if (step.ordinal() > JourneyService.Step.PAYSLIPS.ordinal()) rows.add(check(ApplicationVerificationService.SALARY));
+        lenient().when(verificationRepository.findByApplicationIdOrderByIdAsc(APP)).thenReturn(rows);
         when(profileRepository.findByApplicationId(APP)).thenReturn(Optional.of(p));
         return p;
     }
@@ -129,7 +134,8 @@ class JourneyServiceTest {
         assertThat(journey.current(APP).step()).isEqualTo("EMAIL");
 
         when(verificationRepository.findByApplicationIdOrderByIdAsc(APP))
-                .thenReturn(List.of(check(ApplicationVerificationService.OFFICIAL_EMAIL_OTP)));
+                .thenReturn(List.of(check(ApplicationVerificationService.AADHAAR),
+                        check(ApplicationVerificationService.OFFICIAL_EMAIL_OTP)));
         assertThat(journey.current(APP).step()).isEqualTo("BANK");
     }
 
@@ -191,7 +197,7 @@ class JourneyServiceTest {
 
         // Salary slips done → the Aadhaar-card screen (V75), not consent.
         when(verificationRepository.findByApplicationIdOrderByIdAsc(APP))
-                .thenReturn(List.of(check(ApplicationVerificationService.SALARY)));
+                .thenReturn(List.of(check(ApplicationVerificationService.AADHAAR), check(ApplicationVerificationService.SALARY)));
         assertThat(journey.current(APP).step()).isEqualTo("AADHAAR");
 
         CustomerProfile p = through(JourneyService.Step.PAN_CARD);
@@ -201,7 +207,8 @@ class JourneyServiceTest {
         assertThat(journey.current(APP).step()).isEqualTo("CONSENT");
 
         when(verificationRepository.findByApplicationIdOrderByIdAsc(APP)).thenReturn(List.of(
-                check(ApplicationVerificationService.SALARY), check(ApplicationVerificationService.PAN)));
+                check(ApplicationVerificationService.AADHAAR), check(ApplicationVerificationService.SALARY),
+                check(ApplicationVerificationService.PAN)));
         assertThat(journey.current(APP).step()).isEqualTo("SUBMITTED");
         assertThat(p.getAadhaar()).isNotBlank();
     }
@@ -210,7 +217,7 @@ class JourneyServiceTest {
     void aadhaarScreenNeedsTheNumberAndBothSides_panScreenNeedsBothSides() {
         CustomerProfile p = through(JourneyService.Step.AADHAAR);
         when(verificationRepository.findByApplicationIdOrderByIdAsc(APP))
-                .thenReturn(List.of(check(ApplicationVerificationService.SALARY)));
+                .thenReturn(List.of(check(ApplicationVerificationService.AADHAAR), check(ApplicationVerificationService.SALARY)));
 
         // Number typed, no images yet.
         p.setAadhaar("234567890124");
@@ -244,7 +251,7 @@ class JourneyServiceTest {
         // missing, so the server must hold them on the Aadhaar screen rather than let them submit.
         through(JourneyService.Step.AADHAAR);
         when(verificationRepository.findByApplicationIdOrderByIdAsc(APP))
-                .thenReturn(List.of(check(ApplicationVerificationService.SALARY)));
+                .thenReturn(List.of(check(ApplicationVerificationService.AADHAAR), check(ApplicationVerificationService.SALARY)));
         app.setJourneyStep("CONSENT");
         assertThat(journey.current(APP).step()).isEqualTo("AADHAAR");
 
@@ -256,8 +263,8 @@ class JourneyServiceTest {
     void theIntakeCountsTheTwoCardScreens() {
         through(JourneyService.Step.EMPLOYER);
         JourneyService.JourneyView view = journey.current(APP);
-        assertThat(view.steps()).containsSequence("PAYSLIPS", "AADHAAR", "PAN_CARD", "CONSENT");
-        assertThat(view.total()).isEqualTo(12);
+        assertThat(view.steps()).containsSequence("EMAIL", "DIGILOCKER", "BANK", "PAYSLIPS", "AADHAAR", "PAN_CARD", "CONSENT");
+        assertThat(view.total()).isEqualTo(13);
         assertThat(JourneyService.Step.AADHAAR.route()).isEqualTo("/signup/aadhaar");
         assertThat(JourneyService.Step.PAN_CARD.route()).isEqualTo("/signup/pan-card");
     }
@@ -304,7 +311,7 @@ class JourneyServiceTest {
 
         assertThat(journey.current(APP).step()).isEqualTo("OFFER_AMOUNT");
         assertThat(journey.current(APP).route()).isEqualTo("/loan/amount");
-        assertThat(journey.current(APP).total()).isEqualTo(11);
+        assertThat(journey.current(APP).total()).isEqualTo(10);
         assertThat(journey.current(APP).steps()).doesNotContain("OFFER_ESIGN");
     }
 
@@ -360,7 +367,6 @@ class JourneyServiceTest {
         app.setStatus(ApplicationStatus.SANCTIONED);
         app.setAmountRequested(1_500_000L);
         app.setJourneyStep("OFFER_ESIGN");
-        homePhotos();
         when(verificationRepository.findByApplicationIdOrderByIdAsc(APP)).thenReturn(List.of(
                 check(ApplicationVerificationService.AADHAAR),
                 check(ApplicationVerificationService.SELFIE),
@@ -389,7 +395,7 @@ class JourneyServiceTest {
                 .doesNotContain("OFFER_DIGILOCKER", "OFFER_REFERENCES", "OFFER_ESIGN", "OFFER_AADHAAR")
                 // Selfie and geo address are walked on every reborrow (never carried).
                 .contains("OFFER_SELFIE", "OFFER_ADDRESS");
-        assertThat(journey.current(APP).total()).isEqualTo(9);
+        assertThat(journey.current(APP).total()).isEqualTo(8);
     }
 
     @Test
@@ -476,7 +482,6 @@ class JourneyServiceTest {
         app.setStatus(ApplicationStatus.SANCTIONED);
         app.setAmountRequested(1_500_000L);
         app.setJourneyStep("OFFER_DISBURSAL_ACCOUNT"); // the pointer the old derivation let them reach
-        homePhotos();
         ApplicationVerification pending = check(ApplicationVerificationService.ESIGN);
         pending.setStatus(ApplicationVerificationService.PENDING);
         when(verificationRepository.findByApplicationIdOrderByIdAsc(APP)).thenReturn(List.of(
@@ -496,12 +501,12 @@ class JourneyServiceTest {
         assertThat(journey.current(APP).step()).isEqualTo("OFFER_DISBURSAL_ACCOUNT");
     }
 
-    /** The four home photos are compulsory before signing; a pointer already past them cannot skip them. */
+    /** Home photos are gone: no step, no hold, and a stale pointer on the retired step just re-derives. */
     @Test
-    void missingHomePhotosHoldAnUnsignedBorrowerEvenWithAPointerAhead() {
+    void aStaleHomePhotosPointerFallsBackToDerivation() {
         app.setStatus(ApplicationStatus.SANCTIONED);
         app.setAmountRequested(1_500_000L);
-        app.setJourneyStep("OFFER_SANCTION_LETTER");
+        app.setJourneyStep("OFFER_HOME_PHOTOS");
         when(verificationRepository.findByApplicationIdOrderByIdAsc(APP)).thenReturn(List.of(
                 check(ApplicationVerificationService.AADHAAR),
                 check(ApplicationVerificationService.SELFIE),
@@ -509,18 +514,14 @@ class JourneyServiceTest {
         when(referenceRepository.findByApplicationIdOrderBySlotAsc(APP)).thenReturn(List.of(
                 new com.navix.loan.entity.ApplicationReference(),
                 new com.navix.loan.entity.ApplicationReference()));
-        docs("HOME_INSIDE", "HOME_OUTSIDE", "HOME_SELFIE"); // three of four
 
-        assertThat(journey.current(APP).step()).isEqualTo("OFFER_HOME_PHOTOS");
-        assertThat(journey.current(APP).route()).isEqualTo("/loan/home-photos");
-
-        homePhotos();
         assertThat(journey.current(APP).step()).isEqualTo("OFFER_SANCTION_LETTER");
+        assertThat(journey.current(APP).steps()).doesNotContain("OFFER_HOME_PHOTOS");
     }
 
     /** Signed before the step existed: never sent back for photos. */
     @Test
-    void aBorrowerWhoAlreadySignedIsNotSentBackForHomePhotos() {
+    void aSignedBorrowerGoesStraightToTheDisbursalAccount() {
         app.setStatus(ApplicationStatus.SANCTIONED);
         app.setAmountRequested(1_500_000L);
         ApplicationVerification esign = check(ApplicationVerificationService.ESIGN);
@@ -536,10 +537,6 @@ class JourneyServiceTest {
                 new com.navix.loan.entity.ApplicationReference()));
 
         assertThat(journey.current(APP).step()).isEqualTo("OFFER_DISBURSAL_ACCOUNT");
-    }
-
-    private void homePhotos() {
-        docs(ApplicationVerificationService.HOME_PHOTO_DOC_TYPES.toArray(String[]::new));
     }
 
     // ---- Account Aggregator (flag bre-aa-enabled) ----
@@ -559,27 +556,123 @@ class JourneyServiceTest {
     }
 
     @Test
-    void aaOnHoldsTheBorrowerAfterBankUntilConsentOrStatement() {
+    void aaOnHoldsTheBorrowerAfterThePanCardUntilConsentOrStatement() {
         when(accountAggregator.enabled()).thenReturn(true);
-        through(JourneyService.Step.PAYSLIPS);
-        app.setJourneyStep("BANK");
+        through(JourneyService.Step.CONSENT);   // everything up to and including the card uploads
+        app.setJourneyStep("PAN_CARD");
 
         assertThat(journey.current(APP).step()).isEqualTo("ACCOUNT_AGGREGATOR");
-        assertThat(journey.current(APP).steps()).contains("ACCOUNT_AGGREGATOR");
+        assertThat(journey.current(APP).steps()).containsSequence("PAN_CARD", "ACCOUNT_AGGREGATOR", "CONSENT");
 
         // A stale pointer already past the step cannot skip it.
-        app.setJourneyStep("PAYSLIPS");
+        app.setJourneyStep("CONSENT");
         assertThat(journey.current(APP).step()).isEqualTo("ACCOUNT_AGGREGATOR");
 
         when(accountAggregator.intakeSatisfied(APP)).thenReturn(true);
+        app.setJourneyStep("PAN_CARD");
+        assertThat(journey.current(APP).step()).isEqualTo("CONSENT");
+    }
+
+    // ---- intake DigiLocker (before the bank step) ----
+
+    @Test
+    void digilockerFollowsEmailAndAnyAadhaarRowSettlesIt() {
+        through(JourneyService.Step.DIGILOCKER);
+        assertThat(journey.current(APP).step()).isEqualTo("DIGILOCKER");
+        assertThat(journey.current(APP).route()).isEqualTo("/signup/digilocker");
+
+        // The manual-upload fallback writes a REVIEW row; any status counts.
+        ApplicationVerification manual = check(ApplicationVerificationService.AADHAAR);
+        manual.setStatus(ApplicationVerificationService.REVIEW);
+        when(verificationRepository.findByApplicationIdOrderByIdAsc(APP)).thenReturn(List.of(manual));
+        assertThat(journey.current(APP).step()).isEqualTo("BANK");
+    }
+
+    @Test
+    void aPointerCannotSkipDigilocker() {
+        through(JourneyService.Step.DIGILOCKER);
+        app.setJourneyStep("EMAIL");
+        assertThat(journey.current(APP).step()).isEqualTo("DIGILOCKER");
+    }
+
+    @Test
+    void aBorrowerAlreadyAtBankIsGrandfatheredPastDigilocker() {
+        through(JourneyService.Step.DIGILOCKER);
         app.setJourneyStep("BANK");
+        // No DigiLocker row, yet the borrower is not sent back: the pointer carries them on past BANK.
         assertThat(journey.current(APP).step()).isEqualTo("PAYSLIPS");
+        assertThat(journey.digilockerOutstanding(app)).isFalse();
+
+        app.setJourneyStep("EMAIL");
+        assertThat(journey.digilockerOutstanding(app)).isTrue();
+    }
+
+    @Test
+    void aLegacyDraftWithNoPointerButASavedBankAccountIsGrandfathered() {
+        through(JourneyService.Step.PAYSLIPS);   // bank saved, no AADHAAR row, no pointer at all
+        assertThat(app.getJourneyStep()).isNull();
+        assertThat(journey.digilockerOutstanding(app)).isFalse();
+        assertThat(journey.current(APP).step()).isEqualTo("PAYSLIPS");
+    }
+
+    @Test
+    void advanceRefusesToPassDigilockerWithoutAnAadhaarRowUnlessGrandfathered() {
+        through(JourneyService.Step.DIGILOCKER);
+
+        assertThatThrownBy(() -> journey.advance(APP, JourneyService.Step.BANK))
+                .isInstanceOf(BusinessException.class)
+                .extracting("code").isEqualTo("DIGILOCKER_REQUIRED");
+        assertThat(app.getJourneyStep()).isNull();
+        journey.advance(APP, JourneyService.Step.DIGILOCKER);   // the step itself is recordable
+        assertThat(app.getJourneyStep()).isEqualTo("DIGILOCKER");
+
+        // Grandfathered: pointer already at BANK.
+        app.setJourneyStep("BANK");
+        journey.advance(APP, JourneyService.Step.PAYSLIPS);
+        assertThat(app.getJourneyStep()).isEqualTo("PAYSLIPS");
+
+        // With the row, passing is fine.
+        app.setJourneyStep("DIGILOCKER");
+        when(verificationRepository.findByApplicationIdOrderByIdAsc(APP))
+                .thenReturn(List.of(check(ApplicationVerificationService.AADHAAR)));
+        journey.advance(APP, JourneyService.Step.BANK);
+        assertThat(app.getJourneyStep()).isEqualTo("BANK");
+    }
+
+    @Test
+    void anOldAaPointerCannotSkipPayslipsAadhaarAndPanCard() {
+        // The AA step used to sit right after BANK, so a stored ACCOUNT_AGGREGATOR pointer would now
+        // resolve to CONSENT by ordinal. PAYSLIPS is proven by data, so the borrower is held there.
+        through(JourneyService.Step.PAYSLIPS);
+        app.setJourneyStep("ACCOUNT_AGGREGATOR");
+        assertThat(journey.current(APP).step()).isEqualTo("PAYSLIPS");
+    }
+
+    @Test
+    void anAadhaarRowFromIntakeDropsTheOfferDigilockerStepOnlyWhenItPredatesTheSanction() {
+        app.setStatus(ApplicationStatus.SANCTIONED);
+        Instant sanctioned = Instant.parse("2026-12-01T10:00:00Z");
+        app.setSanctionedAt(sanctioned);
+        ApplicationVerification row = check(ApplicationVerificationService.AADHAAR);
+        row.setCreatedAt(sanctioned.minusSeconds(3600));
+        when(verificationRepository.findByApplicationIdOrderByIdAsc(APP)).thenReturn(List.of(row));
+
+        assertThat(journey.current(APP).steps()).doesNotContain("OFFER_DIGILOCKER");
+        assertThat(journey.current(APP).total()).isEqualTo(9);
+
+        // Done in the offer journey itself (after the sanction): still counted, the list is stable.
+        row.setCreatedAt(sanctioned.plusSeconds(60));
+        assertThat(journey.current(APP).steps()).contains("OFFER_DIGILOCKER");
+
+        // A staff reopen keeps the step in the list so the borrower can redo it.
+        row.setCreatedAt(sanctioned.minusSeconds(3600));
+        row.setReopenedAt(Instant.now());
+        assertThat(journey.current(APP).steps()).contains("OFFER_DIGILOCKER");
     }
 
     private void offerReadyForLetter() {
         app.setStatus(ApplicationStatus.SANCTIONED);
         app.setAmountRequested(1_500_000L);
-        homePhotos();
         when(verificationRepository.findByApplicationIdOrderByIdAsc(APP)).thenReturn(List.of(
                 check(ApplicationVerificationService.AADHAAR),
                 check(ApplicationVerificationService.SELFIE),

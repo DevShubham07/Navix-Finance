@@ -368,6 +368,25 @@ class CustomerReviewServiceTest {
     }
 
     @Test
+    void theFirstAadhaarEntryIsAllowedAfterIntakeDigilockerWroteItsRow() {
+        when(applicationRepository.findById(APP_ID)).thenReturn(Optional.of(application()));
+        CustomerProfile existing = new CustomerProfile();
+        existing.setApplicationId(APP_ID);   // number still blank: DigiLocker ran first, nothing compared
+        when(profileRepository.findByApplicationId(APP_ID)).thenReturn(Optional.of(existing));
+        when(profileRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+        lenient().when(verificationRepository.findByApplicationIdAndCheckType(APP_ID, "AADHAAR"))
+                .thenReturn(Optional.of(new com.navix.loan.entity.ApplicationVerification()));
+
+        assertThat(service.saveProfile(APP_ID, aadhaarReq("2345 6789 0124")).getAadhaar())
+                .isEqualTo("234567890124");
+
+        // Once typed, the existing lock applies unchanged.
+        assertThatThrownBy(() -> service.saveProfile(APP_ID, aadhaarReq("999988887779")))
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("code", "AADHAAR_LOCKED");
+    }
+
+    @Test
     void aadhaarIsLockedOnceTheApplicationHasLeftDraft() {
         LoanApplication submitted = application();
         submitted.setStatus(ApplicationStatus.KYC_PENDING);

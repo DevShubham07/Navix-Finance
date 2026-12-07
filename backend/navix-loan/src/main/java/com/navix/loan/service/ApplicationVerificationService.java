@@ -146,27 +146,6 @@ public class ApplicationVerificationService {
     public static final List<String> INTAKE_CARD_DOC_TYPES =
             List.of(AADHAAR_CARD_FRONT, AADHAAR_CARD_BACK, PAN_CARD_FRONT, PAN_CARD_BACK);
     /**
-     * The four home photos of the offer step {@code /loan/home-photos} (right after the geolocation
-     * address): inside the home, outside it, a selfie inside it, and the street outside. All four are
-     * compulsory on every application (never carried to a reborrow) before the borrower may sign.
-     */
-    public static final List<String> HOME_PHOTO_DOC_TYPES =
-            List.of("HOME_INSIDE", "HOME_OUTSIDE", "HOME_SELFIE", "HOME_STREET");
-
-    /** Whether all four {@link #HOME_PHOTO_DOC_TYPES} are on file for this application. */
-    public boolean homePhotosComplete(Long appId) {
-        Set<String> docs = documentRepo.findByApplicationIdOrderByIdAsc(appId).stream()
-                .map(ApplicationDocument::getDocType)
-                .collect(java.util.stream.Collectors.toSet());
-        return docs.containsAll(HOME_PHOTO_DOC_TYPES);
-    }
-
-    private void requireHomePhotos(Long appId) {
-        if (!homePhotosComplete(appId)) {
-            throw new BusinessException("HOME_PHOTOS_REQUIRED", "Take all four photos of your home before signing");
-        }
-    }
-    /**
      * Written by {@code CustomerReviewService.saveProfile} (V75) when the Aadhaar number a borrower
      * types is already on file for a different customer. A REVIEW row for the credit team — the
      * borrower is told nothing, so the profile write cannot be used as a "do you hold this number"
@@ -359,9 +338,16 @@ public class ApplicationVerificationService {
     /** PAN comprehensive: identity backbone + Aadhaar-link flag. */
     @Transactional
     public StepResult verifyPan(Long appId, String pan) {
+        refuseBorrowerOnRejected(appId);
         Optional<ApplicationVerification> existing = passed(appId, PAN);
         if (existing.isPresent()) {
             return view(existing.get());
+        }
+        // BRE checks that need only our own data run before the first paid call: a file the rules reject
+        // must not cost a PAN, email, bureau and EPFO lookup.
+        StepResult preRejected = intakePreChecks(appId);
+        if (preRejected != null) {
+            return preRejected;
         }
         String ref = ref(appId, PAN);
         VerificationPort.PanCheck r;
@@ -451,6 +437,78 @@ public class ApplicationVerificationService {
             rejectForBlockedPincode(appId, blockedPin, "PAN record");
         }
         return view(row);
+    }
+
+    /**
+     * A borrower may not spend the paid consent-step APIs on a file that is already REJECTED (the consent
+     * page keeps firing them after a reject). Staff retries and the bureau backfill run as another role and
+     * are unaffected.
+     */
+    private void refuseBorrowerOnRejected(Long appId) {
+        if ("BORROWER".equals(ActorContext.get().role())
+                && applicationRepo.findById(appId).filter(a -> a.getStatus() == ApplicationStatus.REJECTED).isPresent()) {
+            throw new BusinessException("APPLICATION_REJECTED", "This application can no longer be processed");
+        }
+    }
+
+    /**
+     * The consent-step BRE pre-check, DB only (no provider call): the Aadhaar number and date of birth the
+     * borrower typed against what intake DigiLocker returned, then the duplicate-Aadhaar rule. A comparison
+     * is skipped when there is no DigiLocker row or the row lacks the field (manual upload, year-only DOB);
+     * everything is skipped when the file can no longer move to REJECTED. Returns the PAN result to hand
+     * back ({@code derived.applicationRejected}) when it rejected, else null — the caller then carries on.
+     */
+    private StepResult intakePreChecks(Long appId) {
+        LoanApplication app = applicationRepo.findById(appId).orElse(null);
+        CustomerProfile profile = profileRepo.findByApplicationId(appId).orElse(null);
+        if (app == null || profile == null || !app.getStatus().canTransitionTo(ApplicationStatus.REJECTED)) {
+            return null;
+        }
+        ApplicationVerification aadhaarRow = verificationRepo.findByApplicationIdAndCheckType(appId, AADHAAR)
+                .filter(v -> v.getReopenedAt() == null).orElse(null);
+        String detail = null;
+        if (aadhaarRow != null) {
+            Map<String, Object> carried = fromJson(aadhaarRow.getDerived());
+            String masked = text(carried.get("maskedAadhaar"));
+            String numberEvidence = isBlank(masked) || isBlank(profile.getAadhaar()) ? null
+                    : aadhaarMismatch(profile, masked);
+            String dobEvidence = dobMismatch(profile.getDob(), parseDob(text(carried.get("dob"))));
+            if (numberEvidence != null) {
+                carried.put("aadhaarMismatch", true);
+            }
+            if (dobEvidence != null) {
+                carried.put("dobMismatch", true);
+                carried.put("enteredDob", profile.getDob().toString());
+            }
+            if (numberEvidence != null || dobEvidence != null) {
+                aadhaarRow.setDerived(toJson(carried));
+                verificationRepo.save(aadhaarRow);
+            }
+            String numberMismatch = bre.isOn(BreRuleCatalog.AADHAAR_MISMATCH) ? numberEvidence : null;
+            String dobMismatch = bre.isOn(BreRuleCatalog.DOB_MISMATCH) ? dobEvidence : null;
+            detail = numberMismatch == null ? dobMismatch
+                    : dobMismatch == null ? numberMismatch : numberMismatch + "; " + dobMismatch;
+            if (detail == null && !isBlank(masked) && !isBlank(profile.getAadhaar())) {
+                profile.setAadhaarVerified(true);
+                profileRepo.save(profile);
+            }
+        }
+        boolean rejected = false;
+        if (detail != null) {
+            rejectForIdentityMismatch(appId, "Details entered do not match the Aadhaar DigiLocker returned ("
+                    + detail + ")", "DigiLocker Aadhaar");
+            rejected = true;
+        } else {
+            rejected = rejectIfAadhaarDuplicate(appId) != null;
+        }
+        if (!rejected) {
+            return null;
+        }
+        Map<String, Object> derived = new LinkedHashMap<>();
+        derived.put("applicationRejected", true);
+        derived.put("preCheck", true);
+        return view(upsert(appId, PAN, REVIEW, null, null, ref(appId, PAN), null, null, null, derived,
+                "Not run — application rejected by BRE pre-check"));
     }
 
     /**
@@ -610,6 +668,7 @@ public class ApplicationVerificationService {
     /** Official email + EPFO employer corroboration. */
     @Transactional
     public StepResult verifyEmail(Long appId, String email) {
+        refuseBorrowerOnRejected(appId);
         Optional<ApplicationVerification> existing = passed(appId, EMAIL);
         if (existing.isPresent()) {
             return view(existing.get());
@@ -858,8 +917,7 @@ public class ApplicationVerificationService {
      *  monthly salary; this generic path is for documents with no accompanying verification step. */
     static final java.util.Set<String> UPLOADABLE_DOC_TYPES =
             java.util.Set.of("BANK_STATEMENT", BANK_PROOF, AADHAAR_FRONT, AADHAAR_BACK,
-                    AADHAAR_CARD_FRONT, AADHAAR_CARD_BACK, PAN_CARD_FRONT, PAN_CARD_BACK,
-                    "HOME_INSIDE", "HOME_OUTSIDE", "HOME_SELFIE", "HOME_STREET");
+                    AADHAAR_CARD_FRONT, AADHAAR_CARD_BACK, PAN_CARD_FRONT, PAN_CARD_BACK);
 
     /**
      * Persist already-uploaded S3 keys as {@link ApplicationDocument} rows under an arbitrary
@@ -1296,7 +1354,12 @@ public class ApplicationVerificationService {
         String dobMismatch = bre.isOn(BreRuleCatalog.DOB_MISMATCH) ? dobEvidence : null;
         // On a mismatch the entered DOB stays: it is the evidence, and a later DigiLocker run (a file that
         // could not be rejected) must compare against it again rather than against the Aadhaar DOB itself.
-        if (aadhaarDob != null && dobMismatch == null) {
+        // Intake (DRAFT): the borrower types their DOB at consent and the consent pre-check compares it with
+        // this one, so it is never handed to them here. Gated on DRAFT, not on a blank DOB, so an
+        // offer-journey file with no DOB still gets one.
+        boolean intake = applicationRepo.findById(appId)
+                .map(app -> app.getStatus() == ApplicationStatus.DRAFT).orElse(false);
+        if (aadhaarDob != null && dobMismatch == null && !intake) {
             profile.setDob(aadhaarDob);
         }
         // Fill blank address from DigiLocker so CRM Personal shows KYC address without a separate step.
@@ -1311,7 +1374,11 @@ public class ApplicationVerificationService {
         String numberMismatch = bre.isOn(BreRuleCatalog.AADHAAR_MISMATCH) ? numberEvidence : null;
         String aadhaarMismatch = numberMismatch == null ? dobMismatch
                 : dobMismatch == null ? numberMismatch : numberMismatch + "; " + dobMismatch;
-        profile.setAadhaarVerified(aadhaarMismatch == null);
+        // At intake the number is not typed yet: nothing was compared, so don't mark it verified —
+        // the consent pre-check does that from the real comparison.
+        if (!(intake && isBlank(profile.getAadhaar()))) {
+            profile.setAadhaarVerified(aadhaarMismatch == null);
+        }
         profileRepo.save(profile);
 
         // Server-side ingest of the e-Aadhaar PDF (bytes never reach the browser). Signzy v2 returns
@@ -1500,6 +1567,7 @@ public class ApplicationVerificationService {
      */
     @Transactional
     public StepResult pullBureau(Long appId, String otp, boolean force, boolean allowAutoReject) {
+        refuseBorrowerOnRejected(appId);
         // force=true means "genuinely re-pull" — it must bypass THIS application's own already-PASSed
         // row too, not just the cross-application reuse window below. A sub-floor score is still a
         // PASS on the BUREAU check itself (only the application gets rejected, as a side effect — see
@@ -2375,6 +2443,7 @@ public class ApplicationVerificationService {
      */
     @Transactional
     public StepResult verifyEmployment(Long appId, boolean force) {
+        refuseBorrowerOnRejected(appId);
         Optional<ApplicationVerification> row =
                 verificationRepo.findByApplicationIdAndCheckType(appId, EMPLOYMENT);
         if (row.filter(v -> PASS.equals(v.getStatus())).isPresent()) {
@@ -2962,7 +3031,6 @@ public class ApplicationVerificationService {
         if (existing.isPresent()) {
             return view(existing.get());
         }
-        requireHomePhotos(appId);
         ApplicationDocument letter = requireSanctionLetter(appId);
         CustomerProfile profile = profile(appId);
         String ref = ref(appId, ESIGN);
@@ -3169,7 +3237,6 @@ public class ApplicationVerificationService {
         if (signatureDataUrl == null || !signatureDataUrl.startsWith("data:image/png;base64,")) {
             throw new BusinessException("SIGNATURE_INVALID", "Draw your signature in the signing area");
         }
-        requireHomePhotos(appId);
         byte[] signature;
         try {
             signature = Base64.getDecoder().decode(signatureDataUrl.substring("data:image/png;base64,".length()));

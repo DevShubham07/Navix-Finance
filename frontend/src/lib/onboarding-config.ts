@@ -5,12 +5,13 @@ export const ONBOARDING_STEPS: Array<{ seg: string; step: string; label: string 
   { seg: "employment", step: "EMPLOYMENT", label: "Employment status" },
   { seg: "employer", step: "EMPLOYER", label: "Employer & salary" },
   { seg: "email", step: "EMAIL", label: "Email addresses" },
+  { seg: "digilocker", step: "DIGILOCKER", label: "Verify with DigiLocker" },
   { seg: "bank", step: "BANK", label: "Salary account" },
-  // Server-derived only when the `bre-aa-enabled` switch is on; the signup layout hides it otherwise.
-  { seg: "account-aggregator", step: "ACCOUNT_AGGREGATOR", label: "Bank data consent" },
   { seg: "payslips", step: "PAYSLIPS", label: "Salary slips" },
   { seg: "aadhaar", step: "AADHAAR", label: "Aadhaar card" },
   { seg: "pan-card", step: "PAN_CARD", label: "PAN card" },
+  // Server-derived only when the `bre-aa-enabled` switch is on; the signup layout hides it otherwise.
+  { seg: "account-aggregator", step: "ACCOUNT_AGGREGATOR", label: "Bank data consent" },
   { seg: "consent", step: "CONSENT", label: "Consent & verification" },
   { seg: "submitted", step: "SUBMITTED", label: "With our credit team" },
 ];

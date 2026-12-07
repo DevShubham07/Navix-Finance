@@ -403,6 +403,11 @@ public class ApplicationController {
             throw new BusinessException("KYC_INCOMPLETE",
                     "Complete every step and accept the Terms & Conditions before submitting");
         }
+        // Intake DigiLocker is mandatory; /signup/digilocker's advance can be swallowed client-side, so the
+        // server refuses here too. Files already at BANK or later (in flight before the step) pass.
+        if (journey.digilockerOutstanding(flow.get(id))) {
+            throw new BusinessException("DIGILOCKER_REQUIRED", "Verify your Aadhaar with DigiLocker to continue");
+        }
         // V75: the Aadhaar number and both sides of the Aadhaar and PAN cards are mandatory.
         if (!verification.intakeCardsComplete(id)) {
             throw new BusinessException("KYC_INCOMPLETE",

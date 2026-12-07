@@ -8,6 +8,7 @@ import { Reassurance } from "@/components/borrower/reassurance";
 import { CardSidesUpload, useCardSides, type CardSide, type CardSideSpec } from "@/components/borrower/card-sides-upload";
 import { useOnboarding, completeStep, useSavedProfile } from "@/lib/onboarding";
 import { formatApiError } from "@/lib/api/errors";
+import { verificationApi } from "@/lib/api/applications";
 
 const SIDES: Record<CardSide, CardSideSpec> = {
   front: { docType: "PAN_CARD_FRONT", label: "Front of PAN card" },
@@ -44,7 +45,10 @@ export default function SignupPanCardPage() {
     sides.setError(undefined);
     try {
       await sides.upload();
-      await completeStep(appId, "PAN_CARD", router, "/signup/consent");
+      // The AA step (switch-gated) now sits between this screen and consent; read the switch at click
+      // time so a slow read can't send the borrower to consent (and its paid checks) before AA.
+      const aaOn = await verificationApi.aaView(appId).then((v) => v.enabled).catch(() => false);
+      await completeStep(appId, "PAN_CARD", router, aaOn ? "/signup/account-aggregator" : "/signup/consent");
     } catch (err) {
       setError(formatApiError(err, "Could not upload your PAN card — please try again."));
       setBusy(false);

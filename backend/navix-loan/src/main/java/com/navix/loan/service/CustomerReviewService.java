@@ -684,6 +684,13 @@ public class CustomerReviewService {
 
     /** See the call site in {@link #saveProfile}: the Aadhaar number is locked once a check has read it. */
     private void requireAadhaarEditable(LoanApplication app, CustomerProfile p) {
+        // The first entry is always allowed on a DRAFT: intake DigiLocker now runs BEFORE the borrower
+        // types the number, so an AADHAAR row exists by then. Nothing was compared (the number was blank),
+        // and the consent-step pre-check does the comparison once it is typed. The lock below then applies.
+        if ((p.getAadhaar() == null || p.getAadhaar().isBlank())
+                && app.getStatus() == ApplicationStatus.DRAFT) {
+            return;
+        }
         boolean checked = (app.getStatus() != null && app.getStatus() != ApplicationStatus.DRAFT)
                 || verificationRepository.findByApplicationIdAndCheckType(app.getId(), "PAN").isPresent()
                 || verificationRepository.findByApplicationIdAndCheckType(app.getId(), "AADHAAR").isPresent()

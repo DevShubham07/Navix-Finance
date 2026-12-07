@@ -18,9 +18,9 @@ export default function SignupAccountAggregatorPage() {
       <AccountAggregatorStep
         mode="intake"
         appId={appId}
-        onDone={() => appId != null && void completeStep(appId, "ACCOUNT_AGGREGATOR", router, "/signup/payslips")}
+        onDone={() => appId != null && void completeStep(appId, "ACCOUNT_AGGREGATOR", router, "/signup/consent")}
       />
-      <Link href="/signup/bank" className="btn btn-outline btn-sm mt-4">
+      <Link href="/signup/pan-card" className="btn btn-outline btn-sm mt-4">
         Back
       </Link>
     </>

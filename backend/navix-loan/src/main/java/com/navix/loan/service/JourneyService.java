@@ -12,6 +12,7 @@ import com.navix.loan.repository.ApplicationReferenceRepository;
 import com.navix.loan.repository.ApplicationVerificationRepository;
 import com.navix.loan.repository.CustomerProfileRepository;
 import com.navix.loan.repository.LoanApplicationRepository;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -41,14 +42,20 @@ public class JourneyService {
         EMPLOYMENT("employment"),
         EMPLOYER("employer"),
         EMAIL("email"),
+        /**
+         * Aadhaar via DigiLocker (or the manual-upload fallback), before the bank step so the blocked-pin
+         * rule bites early. Proven by an AADHAAR row; in-flight borrowers already at BANK or later are
+         * grandfathered (they do it in the offer journey as before).
+         */
+        DIGILOCKER("digilocker"),
         BANK("bank"),
-        /** Digitap Account Aggregator consent (flag bre-aa-enabled); never derived or listed while off. */
-        ACCOUNT_AGGREGATOR("account-aggregator"),
         PAYSLIPS("payslips"),
         /** V75: Aadhaar number + both sides of the card. Proven by the number and the two documents. */
         AADHAAR("aadhaar"),
         /** V75: both sides of the PAN card. Proven by the two documents. */
         PAN_CARD("pan-card"),
+        /** Digitap Account Aggregator consent (flag bre-aa-enabled); never derived or listed while off. */
+        ACCOUNT_AGGREGATOR("account-aggregator"),
         CONSENT("consent"),
         SUBMITTED("submitted"),
         DONE(null);
@@ -84,8 +91,6 @@ public class JourneyService {
         OFFER_SUMMARY("summary"),
         OFFER_SELFIE("selfie"),
         OFFER_ADDRESS("address"),
-        /** Four compulsory home photos (inside, outside, selfie inside, street); proven by documents. */
-        OFFER_HOME_PHOTOS("home-photos"),
         /** Account Aggregator consent for a borrower who has none (flag bre-aa-enabled); never listed while off. */
         OFFER_ACCOUNT_AGGREGATOR("account-aggregator"),
         OFFER_SANCTION_LETTER("sanction-letter"),
@@ -185,6 +190,15 @@ public class JourneyService {
         if (!aadhaarPending(app.getId()) && !checks.contains(ApplicationVerificationService.AADHAAR_NUMBER)) {
             all = all.stream().filter(s -> s != OfferStep.OFFER_AADHAAR).toList();
         }
+        // Intake DigiLocker ran before sanction: drop the step, for the whole journey (keyed on the row
+        // predating the sanction so the list never shrinks under a borrower who just did it here).
+        Instant sanctionedAt = app.getSanctionedAt();
+        if (sanctionedAt != null && verificationRepository.findByApplicationIdOrderByIdAsc(app.getId()).stream()
+                .anyMatch(v -> ApplicationVerificationService.AADHAAR.equals(v.getCheckType())
+                        && v.getReopenedAt() == null && v.getCreatedAt() != null
+                        && v.getCreatedAt().isBefore(sanctionedAt))) {
+            all = all.stream().filter(s -> s != OfferStep.OFFER_DIGILOCKER).toList();
+        }
         if (app.getReappliedFrom() == null) {
             return all;
         }
@@ -202,6 +216,7 @@ public class JourneyService {
     public void advance(Long appId, Step step) {
         applicationRepository.findById(appId).ifPresent(app -> {
             requireEmailsVerified(app, step);
+            requireDigilocker(app, step);
             if (parse(app.getJourneyStep()).map(prev -> step.ordinal() > prev.ordinal()).orElse(true)) {
                 app.setJourneyStep(step.name());
                 applicationRepository.save(app);
@@ -288,6 +303,43 @@ public class JourneyService {
     }
 
     /**
+     * Intake DigiLocker is mandatory: nobody is recorded past {@link Step#DIGILOCKER} without an AADHAAR
+     * row (any status; the manual-upload REVIEW row counts). Borrowers whose stored pointer is already at
+     * {@link Step#BANK} or later predate the step and are left alone. Throws like
+     * {@link #requireEmailsVerified} — a known step with an unmet precondition must not silently not move.
+     */
+    private void requireDigilocker(LoanApplication app, Step step) {
+        if (step.ordinal() > Step.DIGILOCKER.ordinal() && digilockerOutstanding(app)) {
+            throw new BusinessException("DIGILOCKER_REQUIRED", "Verify your Aadhaar with DigiLocker to continue");
+        }
+    }
+
+    /**
+     * True while a DRAFT still owes the intake DigiLocker: no AADHAAR row and a pointer before BANK
+     * (grandfathered borrowers pass). Also the submit-kyc gate, because the client swallows advance errors.
+     */
+    public boolean digilockerOutstanding(LoanApplication app) {
+        if (app.getStatus() != ApplicationStatus.DRAFT || pastDigilocker(app)) {
+            return false;
+        }
+        return !attemptedChecks(app.getId()).contains(ApplicationVerificationService.AADHAAR);
+    }
+
+    /**
+     * The borrower predates the intake DigiLocker step: the stored pointer already sits at BANK or later,
+     * or the salary account is already saved (covers legacy drafts with no pointer at all, which would
+     * otherwise be refused at submit-kyc). The new flow never saves the bank before DigiLocker.
+     */
+    private boolean pastDigilocker(LoanApplication app) {
+        if (parse(app.getJourneyStep()).map(s -> s.ordinal() >= Step.BANK.ordinal()).orElse(false)) {
+            return true;
+        }
+        return profileRepository.findByApplicationId(app.getId())
+                .map(p -> !blank(p.getSalaryAccountNumber()) && !blank(p.getSalaryIfsc()))
+                .orElse(false);
+    }
+
+    /**
      * Whether screen 6 is finished: the personal address is OTP-verified, and the work address is
      * either OTP-verified or has been recorded as undeliverable.
      *
@@ -317,24 +369,27 @@ public class JourneyService {
         // The two card screens (V75) are proven by documents and can never be skipped by the pointer:
         // a pointer written before they existed (CONSENT, say) would otherwise carry a mid-flow
         // borrower straight past them into a submit that KYC_INCOMPLETE then refuses.
-        if (derived == Step.AADHAAR || derived == Step.PAN_CARD || derived == Step.ACCOUNT_AGGREGATOR) {
+        // DIGILOCKER and PAYSLIPS are proven by data too: the AA step moved after PAN_CARD, so an old
+        // ACCOUNT_AGGREGATOR pointer (after bank) would otherwise resolve to CONSENT and skip payslips,
+        // aadhaar and pan-card.
+        if (derived == Step.DIGILOCKER || derived == Step.PAYSLIPS || derived == Step.AADHAAR
+                || derived == Step.PAN_CARD || derived == Step.ACCOUNT_AGGREGATOR) {
             return derived;
         }
         Step resolved = parse(app.getJourneyStep())
                 .map(stored -> Step.values()[Math.max(derived.ordinal(),
                         Math.min(stored.ordinal() + 1, Step.DONE.ordinal()))])
                 .orElse(derived);
-        // A pointer on BANK lands on the AA step by ordinal; it is only real when derive() asked for it
-        // (returned above). Otherwise (flag off, or consent done) step over it, exactly as before.
-        return resolved == Step.ACCOUNT_AGGREGATOR ? Step.PAYSLIPS : resolved;
+        // A pointer on PAN_CARD lands on the AA step by ordinal; it is only real when derive() asked for it
+        // (returned above). Otherwise (flag off, or consent done) step over it to consent.
+        return resolved == Step.ACCOUNT_AGGREGATOR ? Step.CONSENT : resolved;
     }
 
     private OfferStep currentOfferStep(LoanApplication app) {
         OfferStep derived = deriveOffer(app);
         // Proven by documents, like the intake card screens: a pointer already on the sanction letter
         // (left there before this step existed) must not carry the borrower past it.
-        if (derived == OfferStep.OFFER_HOME_PHOTOS || derived == OfferStep.OFFER_ACCOUNT_AGGREGATOR
-                || derived == OfferStep.OFFER_AADHAAR) {
+        if (derived == OfferStep.OFFER_ACCOUNT_AGGREGATOR || derived == OfferStep.OFFER_AADHAAR) {
             return derived;
         }
         OfferStep resolved = parseOffer(app.getJourneyStep())
@@ -392,10 +447,6 @@ public class JourneyService {
             return OfferStep.OFFER_ADDRESS;
         }
         boolean signed = signed(app.getId());
-        // Held only until the letter is signed: a borrower who signed before this step existed walks on.
-        if (!signed && !homePhotosComplete(app.getId())) {
-            return OfferStep.OFFER_HOME_PHOTOS;
-        }
         // Account Aggregator (flag bre-aa-enabled): held until connected or the attempts are used up.
         if (!signed && accountAggregator.offerPending(app.getId())) {
             return OfferStep.OFFER_ACCOUNT_AGGREGATOR;
@@ -429,13 +480,6 @@ public class JourneyService {
     private boolean aadhaarPending(Long appId) {
         // No profile at all = nothing to attach a number to; never strand the borrower on the step.
         return profileRepository.findByApplicationId(appId).map(p -> blank(p.getAadhaar())).orElse(false);
-    }
-
-    private boolean homePhotosComplete(Long appId) {
-        return documentRepository.findByApplicationIdOrderByIdAsc(appId).stream()
-                .map(ApplicationDocument::getDocType)
-                .collect(Collectors.toSet())
-                .containsAll(ApplicationVerificationService.HOME_PHOTO_DOC_TYPES);
     }
 
     /** Whether the sanction letter is actually signed — an ESIGN row in {@code PASS}, nothing less. */
@@ -472,15 +516,18 @@ public class JourneyService {
         if (blank(p.getOfficialEmail()) || !emailsSettled(p, app.getId())) {
             return Step.EMAIL;
         }
-        if (blank(p.getSalaryAccountNumber()) || blank(p.getSalaryIfsc())) {
-            return Step.BANK;
-        }
-        if (accountAggregator.enabled() && !accountAggregator.intakeSatisfied(app.getId())) {
-            return Step.ACCOUNT_AGGREGATOR;
-        }
         Set<String> checks = verificationRepository.findByApplicationIdOrderByIdAsc(app.getId()).stream()
                 .map(ApplicationVerification::getCheckType)
                 .collect(Collectors.toSet());
+        // Aadhaar via DigiLocker (or the manual upload) sits before the bank step, any status counts.
+        // A borrower already past it (pointer at BANK or later) is grandfathered: they do it in the offer
+        // journey as before.
+        if (!checks.contains(ApplicationVerificationService.AADHAAR) && !pastDigilocker(app)) {
+            return Step.DIGILOCKER;
+        }
+        if (blank(p.getSalaryAccountNumber()) || blank(p.getSalaryIfsc())) {
+            return Step.BANK;
+        }
         if (!checks.contains(ApplicationVerificationService.SALARY)) {
             return Step.PAYSLIPS;
         }
@@ -498,6 +545,10 @@ public class JourneyService {
         if (!docs.contains(ApplicationVerificationService.PAN_CARD_FRONT)
                 || !docs.contains(ApplicationVerificationService.PAN_CARD_BACK)) {
             return Step.PAN_CARD;
+        }
+        // Moved here from after BANK: connecting the bank is the last thing before consent.
+        if (accountAggregator.enabled() && !accountAggregator.intakeSatisfied(app.getId())) {
+            return Step.ACCOUNT_AGGREGATOR;
         }
         if (!checks.contains(ApplicationVerificationService.PAN)) {
             return Step.CONSENT;

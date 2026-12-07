@@ -4,7 +4,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, CheckCircle2, ArrowRight, AlertTriangle } from "lucide-react";
 import { clearBorrowerClientState, readStoredAppId } from "@/lib/api/live-journey";
-import { verificationApi, ApplicationApiError } from "@/lib/api/applications";
+import { verificationApi, borrowerApi, journeyApi, ApplicationApiError } from "@/lib/api/applications";
 
 type Phase = "working" | "done" | "unavailable" | "denied" | "failed" | "rejected";
 
@@ -28,7 +28,9 @@ const MAX_UPSTREAM_ATTEMPTS = 6;
  * screen, so a declined consent and a provider outage looked identical — they now have their own
  * cadences and their own cards.
  *
- * <p>The step moved to the Phase-3 offer journey, so the routes here point at `/loan/*`.
+ * <p>The same callback serves the intake step (DRAFT, routes under `/signup/*`) and the offer journey
+ * (SANCTIONED, `/loan/*`). The application status decides which; the next route comes from the server
+ * journey, never a query param (it may not survive the provider redirect).
  */
 export default function KycDigiLockerCallbackPage() {
   const router = useRouter();
@@ -36,6 +38,20 @@ export default function KycDigiLockerCallbackPage() {
   // An e-Aadhaar whose digital signature didn't check out is still an Aadhaar we hold; the copy
   // differs but the borrower moves on either way.
   const [dscReview, setDscReview] = React.useState(false);
+  const [draft, setDraft] = React.useState(false);
+  const [busyNext, setBusyNext] = React.useState(false);
+  const manualRoute = draft ? "/signup/digilocker?manual=1" : "/loan/digilocker?manual=1";
+  const retryRoute = draft ? "/signup/digilocker" : "/loan/digilocker";
+
+  // Intake (DRAFT): record the step, then let the server journey say where the borrower is.
+  const goNext = async () => {
+    const appId = readStoredAppId();
+    if (appId == null) { router.push(retryRoute); return; }
+    setBusyNext(true);
+    if (draft) await journeyApi.advance(appId, "DIGILOCKER").catch(() => {});
+    const j = await journeyApi.get(appId).catch(() => null);
+    router.push(j?.route ?? (draft ? "/signup/bank" : "/loan/references"));
+  };
 
   React.useEffect(() => {
     let cancelled = false;
@@ -47,6 +63,7 @@ export default function KycDigiLockerCallbackPage() {
     // actually needs when the XML is merely still materialising.
     let attempts = 0;
     let upstreamAttempts = 0;
+    void borrowerApi.get(appId).then((a) => { if (!cancelled) setDraft(a.status === "DRAFT"); }).catch(() => {});
     const attempt = async () => {
       try {
         const r = await verificationApi.digilockerComplete(appId);
@@ -114,7 +131,7 @@ export default function KycDigiLockerCallbackPage() {
                 ? "We have your Aadhaar from DigiLocker and our team will verify it during review. You can carry on with your loan."
                 : "Your identity is confirmed via DigiLocker. You can carry on with your loan."}
             </p>
-            <button onClick={() => router.push("/loan/references")} className="btn btn-gold btn-block">
+            <button onClick={() => void goNext()} disabled={busyNext} className="btn btn-gold btn-block">
               Continue <ArrowRight size={16} />
             </button>
           </>
@@ -128,10 +145,10 @@ export default function KycDigiLockerCallbackPage() {
               DigiLocker isn&apos;t responding right now. Upload your Aadhaar card instead and we&apos;ll
               verify it during review, or come back to this step a little later.
             </p>
-            <button onClick={() => router.push("/loan/digilocker?manual=1")} className="btn btn-gold btn-block">
+            <button onClick={() => router.push(manualRoute)} className="btn btn-gold btn-block">
               Upload my Aadhaar instead <ArrowRight size={16} />
             </button>
-            <button onClick={() => router.push("/loan/status")} className="btn btn-outline btn-block mt-3">
+            <button onClick={() => router.push(draft ? "/dashboard" : "/loan/status")} className="btn btn-outline btn-block mt-3">
               Try again later
             </button>
           </>
@@ -145,7 +162,7 @@ export default function KycDigiLockerCallbackPage() {
               We can&apos;t read your Aadhaar without your approval. Start DigiLocker again and accept
               the consent screen to carry on.
             </p>
-            <button onClick={() => router.push("/loan/digilocker")} className="btn btn-gold btn-block">
+            <button onClick={() => router.push(retryRoute)} className="btn btn-gold btn-block">
               Start DigiLocker again <ArrowRight size={16} />
             </button>
           </>
@@ -173,7 +190,7 @@ export default function KycDigiLockerCallbackPage() {
             </span>
             <h1 className="text-2xl">Couldn&apos;t confirm DigiLocker</h1>
             <p className="mb-6 text-muted">Please return to your application and try the DigiLocker step again.</p>
-            <button onClick={() => router.push("/loan/digilocker")} className="btn btn-gold btn-block">
+            <button onClick={() => router.push(retryRoute)} className="btn btn-gold btn-block">
               Back to DigiLocker <ArrowRight size={16} />
             </button>
           </>

@@ -192,7 +192,7 @@ export default function SignupEmailPage() {
         email: personalEmail.trim(),
         officialEmail: officialEmail.trim(),
       });
-      await completeStep(appId, "EMAIL", router, "/signup/bank");
+      await completeStep(appId, "EMAIL", router, "/signup/digilocker");
     } catch (err) {
       setError(formatApiError(err, "Could not save — please try again."));
       setBusy(false);

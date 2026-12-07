@@ -93,14 +93,6 @@ class ApplicationVerificationServiceTest {
         lenient().when(verificationRepo.findByApplicationIdAndCheckType(eq(APP), anyString()))
                 .thenReturn(Optional.empty());
         lenient().when(verificationRepo.findByApplicationIdOrderByIdAsc(APP)).thenReturn(List.of());
-        // The four home photos are on file by default, so the signing tests reach what they exercise.
-        lenient().when(documentRepo.findByApplicationIdOrderByIdAsc(APP)).thenReturn(
-                ApplicationVerificationService.HOME_PHOTO_DOC_TYPES.stream().map(t -> {
-                    com.navix.loan.entity.ApplicationDocument d = new com.navix.loan.entity.ApplicationDocument();
-                    d.setApplicationId(APP);
-                    d.setDocType(t);
-                    return d;
-                }).toList());
     }
 
     @AfterEach
@@ -2880,18 +2872,6 @@ class ApplicationVerificationServiceTest {
     }
 
     @Test
-    void signing_requiresAllFourHomePhotos() {
-        when(documentRepo.findByApplicationIdOrderByIdAsc(APP)).thenReturn(List.of());
-
-        assertThatThrownBy(() -> service.esignInit(APP, "https://app.test/ok", "https://app.test/no"))
-                .isInstanceOf(BusinessException.class)
-                .extracting("code").isEqualTo("HOME_PHOTOS_REQUIRED");
-        assertThatThrownBy(() -> service.recordManualEsign(APP, "data:image/png;base64,AAAA", null, null, null))
-                .isInstanceOf(BusinessException.class)
-                .extracting("code").isEqualTo("HOME_PHOTOS_REQUIRED");
-    }
-
-    @Test
     void esignInit_requiresTheSanctionLetterFirst() {
         when(documentRepo.findFirstByApplicationIdAndDocTypeOrderByIdDesc(
                 APP, ApplicationVerificationService.SANCTION_LETTER)).thenReturn(Optional.empty());
@@ -3391,5 +3371,135 @@ class ApplicationVerificationServiceTest {
         LocalDate yobOnly = LocalDate.of(2003, 1, 1);
         assertThat(ApplicationVerificationService.dobMismatch(d, yobOnly)).isNull();
         assertThat(ApplicationVerificationService.dobMismatch(d.minusYears(1), yobOnly)).isNotNull();
+    }
+
+    // ---- consent-step BRE pre-check (intake DigiLocker vs what the borrower typed) ----
+
+    /** An intake DigiLocker AADHAAR row carrying the given masked number / DOB, as digilockerComplete stores it. */
+    private void intakeAadhaarRow(String masked, String dob) {
+        ApplicationVerification row = row("AADHAAR", "PASS");
+        row.setDerived("{\"maskedAadhaar\":\"" + masked + "\",\"dob\":\"" + dob + "\"}");
+        when(verificationRepo.findByApplicationIdAndCheckType(APP, "AADHAAR")).thenReturn(Optional.of(row));
+    }
+
+    private CustomerProfile consentProfile(LocalDate dob) {
+        CustomerProfile p = profile();
+        p.setAadhaar("234567890124");
+        p.setDob(dob);
+        when(profileRepo.findByApplicationId(APP)).thenReturn(Optional.of(p));
+        when(applicationRepo.findById(APP)).thenReturn(Optional.of(draftApp()));
+        return p;
+    }
+
+    @Test
+    void preCheck_numberMismatch_rejectsBeforeAnyProviderCall() {
+        consentProfile(LocalDate.of(2003, 3, 24));
+        intakeAadhaarRow("XXXXXXXX9999", "2003-03-24");
+
+        var result = service.verifyPan(APP, "QVEPS0901K");
+
+        assertThat(result.status()).isEqualTo("REVIEW");
+        assertThat(result.derived()).containsEntry("applicationRejected", true);
+        assertThat(result.message()).contains("Not run");
+        verifyNoInteractions(verification);
+        verify(flow).autoRejectSystem(eq(APP), eq(com.navix.loan.entity.ApplicationRejection.FRAUD_REJECTED),
+                anyString(), eq(ApplicationFlowService.FRAUD_REJECT_BLOCK_DAYS));
+    }
+
+    @Test
+    void preCheck_dobMismatch_rejectsAndKeepsEvidenceOnTheAadhaarRow() {
+        consentProfile(LocalDate.of(2003, 4, 24));       // DigiLocker says 2003-03-24
+        intakeAadhaarRow("XXXXXXXX0124", "2003-03-24");
+
+        var result = service.verifyPan(APP, "QVEPS0901K");
+
+        assertThat(result.derived()).containsEntry("applicationRejected", true);
+        verifyNoInteractions(verification);
+        verify(flow).autoRejectSystem(eq(APP), eq(com.navix.loan.entity.ApplicationRejection.FRAUD_REJECTED),
+                anyString(), eq(ApplicationFlowService.FRAUD_REJECT_BLOCK_DAYS));
+        org.mockito.ArgumentCaptor<ApplicationVerification> saved =
+                org.mockito.ArgumentCaptor.forClass(ApplicationVerification.class);
+        verify(verificationRepo, org.mockito.Mockito.atLeastOnce()).save(saved.capture());
+        assertThat(saved.getAllValues()).anyMatch(v -> "AADHAAR".equals(v.getCheckType())
+                && v.getDerived().contains("dobMismatch") && v.getDerived().contains("2003-04-24"));
+    }
+
+    @Test
+    void preCheck_duplicateAadhaar_rejectsBeforeAnyProviderCall() {
+        consentProfile(null);
+        when(profileRepo.findSubmittedApplicationIdsByAadhaarForOtherCustomers("234567890124", 7L))
+                .thenReturn(List.of(5L));
+        when(flow.autoRejectSystem(eq(APP), eq(com.navix.loan.entity.ApplicationRejection.AADHAAR_DUPLICATE),
+                anyString(), any(java.time.Instant.class), anyString(), anyString())).thenReturn(draftApp());
+
+        var result = service.verifyPan(APP, "QVEPS0901K");
+
+        assertThat(result.derived()).containsEntry("applicationRejected", true);
+        verifyNoInteractions(verification);
+    }
+
+    @Test
+    void preCheck_matchingDetails_marksAadhaarVerifiedAndCarriesOn() {
+        CustomerProfile p = consentProfile(LocalDate.of(2003, 3, 24));
+        intakeAadhaarRow("XXXXXXXX0124", "2003-03-24");
+        when(verification.verifyPan(eq("QVEPS0901K"), anyString()))
+                .thenReturn(panCheckWithMaskedAadhaar("XXXXXXXX0124"));
+
+        var result = service.verifyPan(APP, "QVEPS0901K");
+
+        assertThat(result.status()).isEqualTo("PASS");
+        assertThat(p.getAadhaarVerified()).isTrue();
+        verify(flow, never()).autoRejectSystem(any(), any(), any(), anyInt());
+    }
+
+    @Test
+    void preCheck_yearOnlyDobOrNoDigilockerRow_isSkipped() {
+        consentProfile(LocalDate.of(2003, 4, 24));
+        intakeAadhaarRow("XXXXXXXX0124", "2003-01-01");   // a year-only DOB renders as 1 Jan
+        when(verification.verifyPan(eq("QVEPS0901K"), anyString()))
+                .thenReturn(panCheckWithMaskedAadhaar("XXXXXXXX0124"));
+        service.verifyPan(APP, "QVEPS0901K");
+        verify(flow, never()).autoRejectSystem(any(), any(), any(), anyInt());
+    }
+
+    @Test
+    void borrowerCannotSpendPaidChecksOnARejectedFile() {
+        ActorContext.set(new CurrentActor("7", "Borrower", "BORROWER"));
+        when(applicationRepo.findById(APP)).thenReturn(Optional.of(appWithStatus(APP, ApplicationStatus.REJECTED)));
+
+        assertThatThrownBy(() -> service.verifyPan(APP, "QVEPS0901K"))
+                .isInstanceOf(BusinessException.class).extracting("code").isEqualTo("APPLICATION_REJECTED");
+        assertThatThrownBy(() -> service.verifyEmail(APP, "a@acme.com"))
+                .isInstanceOf(BusinessException.class).extracting("code").isEqualTo("APPLICATION_REJECTED");
+        assertThatThrownBy(() -> service.pullBureau(APP, null))
+                .isInstanceOf(BusinessException.class).extracting("code").isEqualTo("APPLICATION_REJECTED");
+        assertThatThrownBy(() -> service.verifyEmployment(APP))
+                .isInstanceOf(BusinessException.class).extracting("code").isEqualTo("APPLICATION_REJECTED");
+        verifyNoInteractions(verification);
+    }
+
+    @Test
+    void staffRetryOnARejectedFileIsNotRefused() {
+        ActorContext.set(new CurrentActor("1", "Admin", "ADMIN"));
+        LoanApplication rejected = appWithStatus(APP, ApplicationStatus.REJECTED);
+        lenient().when(applicationRepo.findById(APP)).thenReturn(Optional.of(rejected));
+        CustomerProfile p = profile();
+        lenient().when(profileRepo.findByApplicationId(APP)).thenReturn(Optional.of(p));
+        when(verification.verifyPan(eq("QVEPS0901K"), anyString()))
+                .thenReturn(panCheckWithMaskedAadhaar("XXXXXXXX9999"));
+
+        assertThat(service.verifyPan(APP, "QVEPS0901K").status()).isEqualTo("PASS");
+    }
+
+    @Test
+    void digilockerComplete_atIntake_doesNotCopyTheDobOrMarkTheBlankNumberVerified() {
+        CustomerProfile p = digilockerReady(null);
+        lenient().when(applicationRepo.findById(APP)).thenReturn(Optional.of(draftApp()));
+
+        var result = service.digilockerComplete(APP);
+
+        assertThat(result.status()).isEqualTo("PASS");
+        assertThat(p.getDob()).isNull();                       // the borrower types it at consent
+        assertThat(p.getAadhaarVerified()).isNotEqualTo(true); // nothing was compared yet
     }
 }
